@@ -1,51 +1,48 @@
 import type { Contour } from "../../../domain/entities/Contour";
 import type { Mesh3D } from "../../../domain/ports/IGeometryEngine";
 import type { ProjectSettings } from "../../../domain/value-objects/ProjectSettings";
+import { computeAssemblyFit } from "../../../domain/value-objects/AssemblyFit";
 import type { GeometryPipeline } from "../GeometryPipeline";
 import { translateMeshZ } from "../MeshUtils";
 import type { PartBuilder } from "./types";
 
 /**
- * Tapa: canal con paredes que siguen el contorno del letrero (exterior y
- * agujeros), rebaje superior que asienta el panel difusor y labio inferior
- * que encastra en la ranura de la base.
+ * Tapa: pared que apoya en el suelo de la base y rodea la guía central.
+ *
+ * El labio es la parte baja de la misma pared. La pared superior puede ser más
+ * delgada que el labio (alivio), de modo que el ajuste con la guía se produce
+ * en el labio. El panel se asienta al ras en el rebaje superior.
  */
 export class TapaBuilder implements PartBuilder {
   constructor(private readonly pipeline: GeometryPipeline) {}
 
   async build(contour: Contour, settings: ProjectSettings): Promise<Mesh3D> {
-    const wallThickness = settings.get("espesorParedTapa");
-    const wallHeight = settings.get("alturaParedTapa");
-    const lipThickness = settings.get("espesorLabioTapa");
-    const lipDepth = settings.get("profundidadLabioTapa");
-    const holgura = settings.get("holgura");
-    const panelThickness = settings.get("espesorPanelDifusor");
-    const panelTolerance = settings.get("toleranciaPanelDifusor");
+    const fit = computeAssemblyFit(settings);
+    fit.assertValid();
 
-    // Pared principal: 0..wallHeight.
-    let tapa = await this.pipeline.extrudeLoops(
-      this.pipeline.wallLoops(contour, wallThickness, 0),
-      wallHeight,
+    // Labio: parte baja de la pared, en contacto con la guía.
+    const lip = await this.pipeline.extrudeLoops(
+      this.pipeline.wallLoops(contour, fit.tapa.lipThickness, 0),
+      fit.tapa.lipHeight,
     );
 
-    // Rebaje superior: carve del asiento del panel desde la cara superior.
-    if (panelTolerance < wallThickness) {
-      const pocket = await this.pipeline.extrudeLoops(
-        this.pipeline.panelLoops(contour, panelTolerance),
-        panelThickness,
-      );
-      tapa = await this.pipeline.difference(
-        tapa,
-        translateMeshZ(pocket, wallHeight - panelThickness),
-      );
-    }
-
-    // Labio inferior: sobresale por debajo de la pared (-lipDepth..0).
-    const labio = await this.pipeline.extrudeLoops(
-      this.pipeline.wallLoops(contour, lipThickness, holgura),
-      lipDepth,
+    // Pared superior, aliviada si el labio es más grueso.
+    const upper = await this.pipeline.extrudeLoops(
+      this.pipeline.wallLoops(contour, fit.tapa.wallThickness, 0),
+      fit.tapa.upperHeight,
     );
-    tapa = await this.pipeline.union(tapa, translateMeshZ(labio, -lipDepth));
+
+    let tapa = await this.pipeline.union(lip, translateMeshZ(upper, fit.tapa.lipHeight));
+
+    // Rebaje superior para el panel, al ras de la tapa.
+    const pocket = await this.pipeline.extrudeLoops(
+      this.pipeline.panelLoops(contour, fit.panel.pocketInset),
+      fit.panel.thickness,
+    );
+    tapa = await this.pipeline.difference(
+      tapa,
+      translateMeshZ(pocket, fit.tapa.wallHeight - fit.panel.thickness),
+    );
 
     return tapa;
   }

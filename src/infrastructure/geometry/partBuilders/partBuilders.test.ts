@@ -6,7 +6,8 @@ import { ManifoldEngine } from "../manifoldEngine";
 import { CavalierContoursOffsetService } from "../cavalierContoursOffsetService";
 import { GeometryPipeline } from "../GeometryPipeline";
 import { createPartBuilders } from "./index";
-import { meshBounds } from "../MeshUtils";
+import { meshBounds, meshZRange } from "../MeshUtils";
+import { computeAssemblyFit } from "../../../domain/value-objects/AssemblyFit";
 
 function circleContour(r: number, holeR?: number): Contour {
   const circle = (radius: number, n = 96): Polygon2D => {
@@ -40,37 +41,86 @@ describe("partBuilders", () => {
   const contour = circleContour(40, 15);
 
   it("panel difusor: altura = espesor y volumen = área inset × espesor", async () => {
+    const fit = computeAssemblyFit(settings);
     const panel = await builders["panel-difusor"].build(contour, settings);
-    const tolerance = settings.get("toleranciaPanelDifusor");
-    const thickness = settings.get("espesorPanelDifusor");
+    const thickness = fit.panel.thickness;
 
-    const area = Math.PI * ((40 - tolerance) ** 2 - (15 + tolerance) ** 2);
+    const area = Math.PI * ((40 - fit.panel.panelInset) ** 2 - (15 + fit.panel.panelInset) ** 2);
     // El contorno está poligonizado (96 segmentos): comparación relativa.
     expect(Math.abs(panel.volume - area * thickness) / (area * thickness)).toBeLessThan(0.01);
     expect(meshBounds(panel).height).toBeCloseTo(thickness, 3);
     // El panel es una lámina: grosor pequeño respecto al diámetro.
-    expect(meshBounds(panel).width).toBeCloseTo(2 * (40 - tolerance), 0);
+    expect(meshBounds(panel).width).toBeCloseTo(2 * (40 - fit.panel.panelInset), 0);
   });
 
-  it("tapa: altura total = pared + labio, watertight", async () => {
+  it("tapa: altura total = altura de pared, apoyada en el suelo", async () => {
+    const fit = computeAssemblyFit(settings);
     const tapa = await builders["tapa"].build(contour, settings);
-    const height = settings.get("alturaParedTapa") + settings.get("profundidadLabioTapa");
     expect(tapa.volume).toBeGreaterThan(0);
-    expect(meshBounds(tapa).height).toBeCloseTo(height, 3);
+    expect(meshBounds(tapa).height).toBeCloseTo(fit.tapa.wallHeight, 3);
+    expect(meshZRange(tapa).minZ).toBeCloseTo(0, 6);
     // El rebaje elimina material: el volumen debe ser sensiblemente menor que
     // el del cilindro hueco completo sin rebaje.
-    const ringVolume = Math.PI * (40 ** 2 - (40 - settings.get("espesorParedTapa")) ** 2) * 40;
+    const ringVolume =
+      Math.PI * (40 ** 2 - (40 - fit.tapa.wallThickness) ** 2) * fit.tapa.wallHeight;
     expect(tapa.volume).toBeLessThan(ringVolume * 1.5);
   });
 
-  it("base: altura = suelo + pared interior, watertight", async () => {
+  it("tapa: el volumen corresponde al labio, la pared aliviada y el rebaje", async () => {
+    const fit = computeAssemblyFit(settings);
+    const tapa = await builders["tapa"].build(contour, settings);
+
+    const R = 40;
+    const r = 15;
+    const band = (a: number, b: number) => Math.PI * (a * a - b * b);
+    const lipArea = band(R, R - fit.tapa.lipThickness) + band(r + fit.tapa.lipThickness, r);
+    const upperArea = band(R, R - fit.tapa.wallThickness) + band(r + fit.tapa.wallThickness, r);
+    // El rebaje solo retira la parte de pared que queda dentro de su borde.
+    const pocketArea =
+      band(R - fit.panel.pocketInset, R - fit.tapa.wallThickness) +
+      band(r + fit.tapa.wallThickness, r + fit.panel.pocketInset);
+    const expected =
+      lipArea * fit.tapa.lipHeight +
+      upperArea * fit.tapa.upperHeight -
+      pocketArea * fit.panel.thickness;
+
+    // El contorno está poligonizado (96 segmentos): tolerancia relativa.
+    expect(Math.abs(tapa.volume - expected) / expected).toBeLessThan(0.015);
+  });
+
+  it("base: altura = suelo + pared interior, con guía central", async () => {
+    const fit = computeAssemblyFit(settings);
     const base = await builders["base"].build(contour, settings);
-    const height = settings.get("espesorSueloBase") + settings.get("alturaParedInteriorBase");
+    const height = fit.floorThickness + Math.max(fit.base.outerWallHeight, fit.base.guideHeight);
     expect(base.volume).toBeGreaterThan(0);
     expect(meshBounds(base).height).toBeCloseTo(height, 3);
     // La pared exterior expande el ancho del letrero.
-    const width = 2 * (40 + settings.get("espesorParedExteriorBase"));
+    const width = 2 * (40 + fit.base.outerWallOutset + fit.base.outerWallThickness);
     expect(meshBounds(base).width).toBeCloseTo(width, 0);
+  });
+
+  it("base: el volumen corresponde al suelo, la pared exterior y la guía", async () => {
+    const fit = computeAssemblyFit(settings);
+    const base = await builders["base"].build(contour, settings);
+
+    const R = 40;
+    const r = 15;
+    const ring = (outer: number, inner: number) => Math.PI * (outer * outer - inner * inner);
+    const floorArea = Math.PI * ((R + fit.base.floorOuterOutset) ** 2 - r * r);
+    const outerWallArea = ring(
+      R + fit.base.outerWallOutset + fit.base.outerWallThickness,
+      R + fit.base.outerWallOutset,
+    );
+    const guideArea =
+      ring(R - fit.base.guideOuterInset, R - fit.base.guideOuterInset - fit.base.guideThickness) +
+      ring(r + fit.base.guideOuterInset + fit.base.guideThickness, r + fit.base.guideOuterInset);
+    const expected =
+      floorArea * fit.floorThickness +
+      outerWallArea * fit.base.outerWallHeight +
+      guideArea * fit.base.guideHeight;
+
+    // El contorno está poligonizado (96 segmentos): tolerancia relativa.
+    expect(Math.abs(base.volume - expected) / expected).toBeLessThan(0.015);
   });
 
   it("el espesor del panel afecta la altura de la pieza", async () => {

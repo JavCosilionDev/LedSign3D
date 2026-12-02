@@ -1,45 +1,47 @@
 import type { Contour } from "../../../domain/entities/Contour";
 import type { Mesh3D } from "../../../domain/ports/IGeometryEngine";
 import type { ProjectSettings } from "../../../domain/value-objects/ProjectSettings";
+import { computeAssemblyFit } from "../../../domain/value-objects/AssemblyFit";
 import type { GeometryPipeline } from "../GeometryPipeline";
 import { translateMeshZ } from "../MeshUtils";
 import type { PartBuilder } from "./types";
 
 /**
  * Base: bandeja inferior que aloja la tira LED.
- *  - Suelo (placa que se extiende bajo la pared exterior).
- *  - Pared exterior (reborde corto en el perímetro).
- *  - Pared interior (alta) que forma la cavidad LED; la ranura entre ambas
- *    recibe el labio de la tapa.
+ *
+ * Decisiones del modelo de encaje (v0.2):
+ *  - El suelo es la superficie de apoyo de la tapa.
+ *  - La pared exterior es la guía exterior de la tapa.
+ *  - La guía central (pared interior) entra dentro de la pared de la tapa.
+ *  - La tapa se centra con holgura a ambos lados (exterior y guía central).
  */
 export class BaseBuilder implements PartBuilder {
   constructor(private readonly pipeline: GeometryPipeline) {}
 
   async build(contour: Contour, settings: ProjectSettings): Promise<Mesh3D> {
-    const floorThickness = settings.get("espesorSueloBase");
-    const outerWallThickness = settings.get("espesorParedExteriorBase");
-    const outerWallHeight = settings.get("alturaParedExteriorBase");
-    const innerWallThickness = settings.get("espesorParedInteriorBase");
-    const innerWallHeight = settings.get("alturaParedInteriorBase");
-    const lipThickness = settings.get("espesorLabioTapa");
-    const holgura = settings.get("holgura");
+    const fit = computeAssemblyFit(settings);
+    fit.assertValid();
 
-    const outerFace = this.pipeline.curveOffset(contour.outer, outerWallThickness);
-
-    // Suelo (0..floorThickness), extendido hasta la cara exterior.
-    let base = await this.pipeline.extrudeLoops([outerFace, ...contour.holes], floorThickness);
-
-    // Pared exterior (anillo en el perímetro exterior).
-    const outerWall = await this.pipeline.extrudeLoops([outerFace, contour.outer], outerWallHeight);
-    base = await this.pipeline.union(base, translateMeshZ(outerWall, floorThickness));
-
-    // Pared interior (sigue exterior + agujeros), con ranura para el labio.
-    const innerWall = await this.pipeline.extrudeLoops(
-      this.pipeline.wallLoops(contour, innerWallThickness, lipThickness + holgura),
-      innerWallHeight,
+    // Suelo: desde el borde exterior de la pared exterior hasta los agujeros.
+    const floor = await this.pipeline.extrudeLoops(
+      this.pipeline.floorLoops(contour, fit.base.floorOuterOutset),
+      fit.floorThickness,
     );
-    base = await this.pipeline.union(base, translateMeshZ(innerWall, floorThickness));
 
+    // Pared exterior corta, por fuera de la tapa.
+    const outerWall = await this.pipeline.extrudeLoops(
+      this.pipeline.outerWallLoops(contour, fit.base.outerWallThickness, fit.base.outerWallOutset),
+      fit.base.outerWallHeight,
+    );
+
+    // Guía central alta: forma la cavidad LED y centra la tapa por dentro.
+    const guide = await this.pipeline.extrudeLoops(
+      this.pipeline.wallLoops(contour, fit.base.guideThickness, fit.base.guideOuterInset),
+      fit.base.guideHeight,
+    );
+
+    let base = await this.pipeline.union(floor, translateMeshZ(outerWall, fit.floorThickness));
+    base = await this.pipeline.union(base, translateMeshZ(guide, fit.floorThickness));
     return base;
   }
 }

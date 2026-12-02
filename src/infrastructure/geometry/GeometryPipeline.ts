@@ -76,6 +76,23 @@ export class GeometryPipeline {
     return loops;
   }
 
+  /**
+   * Bucles de una pared que crece hacia AFUERA del contorno nominal, desde
+   * `outset` hasta `outset + thickness`. Se usa para la pared exterior de la
+   * base, que queda por fuera de la tapa.
+   */
+  outerWallLoops(contour: Contour, thickness: number, outset: number): Polygon2D[] {
+    return [
+      this.curveOffset(contour.outer, outset),
+      this.curveOffset(contour.outer, outset + thickness),
+    ];
+  }
+
+  /** Bucles del suelo: borde exterior a `outset` del contorno, con agujeros nominales. */
+  floorLoops(contour: Contour, outset: number): Polygon2D[] {
+    return [this.curveOffset(contour.outer, outset), ...contour.holes];
+  }
+
   /** Extruye una lista de bucles (EvenOdd). */
   async extrudeLoops(loops: readonly Polygon2D[], height: number): Promise<Mesh3D> {
     return this.engine.extrudeLoops(loops, height, "EvenOdd");
