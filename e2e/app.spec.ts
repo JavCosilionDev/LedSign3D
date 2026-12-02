@@ -27,6 +27,20 @@ test.describe("LEDSign3D e2e", () => {
     await expect(page.locator(".viewer-canvas canvas")).toBeVisible();
   });
 
+  test("alterna entre vista ensamblada y explosionada", async ({ page }) => {
+    await page.goto("/");
+    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+
+    const assembled = page.getByRole("button", { name: "Ensamblado", exact: true });
+    const exploded = page.getByRole("button", { name: "Explosionado", exact: true });
+    await expect(assembled).toHaveAttribute("aria-pressed", "true");
+    await exploded.click();
+    await expect(exploded).toHaveAttribute("aria-pressed", "true");
+    await assembled.click();
+    await expect(assembled).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("un SVG pequeño se escala automáticamente al mínimo de 50 mm", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Configurar SVG")).toBeVisible();
