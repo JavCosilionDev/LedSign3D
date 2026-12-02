@@ -1,3 +1,4 @@
+import { computeAssemblyFit } from "./AssemblyFit";
 import { ValidationError } from "./ValidationError";
 
 /**
@@ -209,6 +210,11 @@ export function clampParamValue(id: ParamId, value: number): number {
   return Math.min(def.max, Math.max(def.min, value));
 }
 
+/** Compara dos juegos completos de parámetros por valor. */
+export function settingsValuesEqual(a: ProjectSettingsValues, b: ProjectSettingsValues): boolean {
+  return PARAM_DEFINITIONS.every((definition) => a[definition.id] === b[definition.id]);
+}
+
 /**
  * Value object inmutable con los parámetros del modelo. Garantiza los
  * invariantes de dominio: valores numéricos dentro de [min, max].
@@ -270,31 +276,11 @@ export class ProjectSettings {
   }
 
   /**
-   * Advertencias de consistencia geométrica entre parámetros (no bloquean,
-   * pero avisan de configuraciones que no ensamblarán correctamente).
-   * La calibración fina se valida con impresión real (plan v0.1 §5).
+   * Advertencias de consistencia geométrica entre parámetros. Se derivan del
+   * mismo modelo de encaje que usan los builders (`computeAssemblyFit`), para
+   * que la UI y la geometría no puedan divergir.
    */
   assemblyWarnings(): string[] {
-    const warnings: string[] = [];
-
-    const lipDepth = this.get("profundidadLabioTapa");
-    const outerWallHeight = this.get("alturaParedExteriorBase");
-    if (lipDepth > outerWallHeight) {
-      warnings.push(
-        `El labio de la tapa (${lipDepth} mm) es más profundo que la pared exterior ` +
-          `de la base (${outerWallHeight} mm); interferirá al ensamblar.`,
-      );
-    }
-
-    const panelTolerance = this.get("toleranciaPanelDifusor");
-    const wallThickness = this.get("espesorParedTapa");
-    if (panelTolerance >= wallThickness) {
-      warnings.push(
-        `La tolerancia del panel difusor (${panelTolerance} mm) iguala o supera el ` +
-          `espesor de la pared de la tapa (${wallThickness} mm); el rebaje no asentará el panel.`,
-      );
-    }
-
-    return warnings;
+    return computeAssemblyFit(this).issues.map((issue) => issue.message);
   }
 }
