@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Contour } from "../../domain/entities/Contour";
 import type { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 import { applySvgScale } from "../../domain/value-objects/SvgScale";
@@ -22,6 +22,7 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
   const setAssemblies = useProjectStore((s) => s.setAssemblies);
   const setStatus = useProjectStore((s) => s.setStatus);
   const settings = useSettingsStore((s) => s.settings);
+  const requestIdRef = useRef(0);
 
   const parseSvg = useMemo(
     () => new ParseSvg({ sanitizer: new SvgSanitizer(), parser: new SvgParser() }),
@@ -30,13 +31,18 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
 
   const generate = useCallback(
     async (contours: readonly Contour[], config: ProjectSettings) => {
+      const requestId = ++requestIdRef.current;
       setStatus("generating");
       try {
         // Escalar en el hilo principal evita reenviar el SVG al cambiar solo el tamaño.
         const { contours: scaled } = applySvgScale(contours, config.get("svgMaxDimension"));
         const assemblies = await gateway.generateAssemblies(scaled, config);
-        setAssemblies(assemblies);
+        // Solo la última generación puede escribir el estado: el worker puede
+        // resolver antes una petición vieja.
+        if (requestId !== requestIdRef.current) return;
+        setAssemblies(assemblies, config.toJSON());
       } catch (err) {
+        if (requestId !== requestIdRef.current) return;
         setStatus("error", toErrorMessage(err));
       }
     },
@@ -46,10 +52,14 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
   // Nuevo SVG: parsear (hilo principal) y generar.
   useEffect(() => {
     if (!svgSource) return;
+    // Invalida cualquier generación en vuelo del SVG anterior.
+    requestIdRef.current++;
     try {
       const contours = parseSvg.execute(svgSource);
       setContours(contours);
-      void generate(contours, settings);
+      // Leer la configuración actual evita generar con un valor capturado
+      // antes de que React procese un cambio simultáneo de parámetros.
+      void generate(contours, useSettingsStore.getState().settings);
     } catch (err) {
       setStatus("error", toErrorMessage(err));
     }

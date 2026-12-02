@@ -1,7 +1,9 @@
 import { useState } from "react";
 import type { StlFormat } from "../../domain/ports/IStlExporter";
 import type { ExportStlZip } from "../../application/use-cases/ExportStlZip";
+import { settingsValuesEqual } from "../../domain/value-objects/ProjectSettings";
 import { useProjectStore } from "../state/projectStore";
+import { useSettingsStore } from "../state/settingsStore";
 import { downloadBlob, slugify, toErrorMessage } from "../utils/download";
 
 /**
@@ -13,12 +15,18 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
   const fileName = useProjectStore((s) => s.fileName);
   const contours = useProjectStore((s) => s.contours);
   const assemblies = useProjectStore((s) => s.assemblies);
+  const geometrySettings = useProjectStore((s) => s.geometrySettings);
+  const currentSettings = useSettingsStore((s) => s.settings);
 
   const [format, setFormat] = useState<StlFormat>("binary");
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const canExport = status === "ready" && assemblies.length > 0 && !exporting;
+  // No exportar mientras la configuración visible no coincida con la que
+  // produjo las mallas (por ejemplo, durante el debounce de un slider).
+  const geometryMatches =
+    geometrySettings !== null && settingsValuesEqual(geometrySettings, currentSettings.toJSON());
+  const canExport = status === "ready" && assemblies.length > 0 && geometryMatches && !exporting;
 
   const onExport = async () => {
     if (!canExport) return;
@@ -63,6 +71,9 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
       <div className="export-hint">
         Descarga un STL por pieza en las carpetas base/, tapa/ y panel-difusor/.
       </div>
+      {!geometryMatches && assemblies.length > 0 && (
+        <div className="export-hint">Esperando a que el modelo termine de actualizarse…</div>
+      )}
       {error && <div className="error-box">{error}</div>}
     </section>
   );

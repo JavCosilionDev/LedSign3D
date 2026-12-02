@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Contour } from "../../domain/entities/Contour";
 import type { Assembly } from "../../domain/entities/Assembly";
+import type { ProjectSettingsValues } from "../../domain/value-objects/ProjectSettings";
 
 /** Estado del proyecto según el ciclo de vida del SVG. */
 export type ProjectStatus = "empty" | "parsing" | "generating" | "ready" | "error";
@@ -15,13 +16,15 @@ interface ProjectState {
   contours: Contour[];
   /** Ensamblajes generados (uno por contorno). */
   assemblies: Assembly[];
+  /** Configuración con la que se generaron los ensamblajes actuales. */
+  geometrySettings: ProjectSettingsValues | null;
   /** Mensaje de error si status === "error". */
   error: string | null;
 
   setSvgSource: (svg: string, fileName: string) => void;
   setStatus: (status: ProjectStatus, error?: string) => void;
   setContours: (contours: Contour[]) => void;
-  setAssemblies: (assemblies: Assembly[]) => void;
+  setAssemblies: (assemblies: Assembly[], settings: ProjectSettingsValues) => void;
   clear: () => void;
 }
 
@@ -31,24 +34,39 @@ export const useProjectStore = create<ProjectState>((set) => ({
   svgSource: null,
   contours: [],
   assemblies: [],
+  geometrySettings: null,
   error: null,
 
   setSvgSource: (svgSource, fileName) =>
-    set({ svgSource, fileName, status: "parsing", error: null }),
+    set({
+      svgSource,
+      fileName,
+      status: "parsing",
+      contours: [],
+      assemblies: [],
+      geometrySettings: null,
+      error: null,
+    }),
 
-  setStatus: (status, error) => set((state) => ({ status, error: error ?? state.error })),
+  setStatus: (status, error) => set({ status, error: error ?? null }),
 
   setContours: (contours) =>
     set((state) => ({
       contours,
       status: contours.length > 0 ? state.status : "error",
+      error:
+        contours.length > 0
+          ? state.error
+          : (state.error ?? "El SVG no contiene formas cerradas procesables"),
     })),
 
-  setAssemblies: (assemblies) =>
-    set((state) => ({
+  setAssemblies: (assemblies, settings) =>
+    set({
       assemblies,
-      status: assemblies.length > 0 ? "ready" : state.status,
-    })),
+      geometrySettings: settings,
+      status: assemblies.length > 0 ? "ready" : "error",
+      error: assemblies.length > 0 ? null : "No se generaron piezas para el SVG",
+    }),
 
   clear: () =>
     set({
@@ -57,6 +75,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
       svgSource: null,
       contours: [],
       assemblies: [],
+      geometrySettings: null,
       error: null,
     }),
 }));

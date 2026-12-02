@@ -16,6 +16,7 @@ describe("FileDrop", () => {
       svgSource: null,
       contours: [],
       assemblies: [],
+      geometrySettings: null,
       error: null,
     });
   });

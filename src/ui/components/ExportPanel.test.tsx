@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ExportPanel } from "./ExportPanel";
 import { useProjectStore } from "../state/projectStore";
+import { useSettingsStore } from "../state/settingsStore";
 import type { Assembly } from "../../domain/entities/Assembly";
 import type { Mesh3D } from "../../domain/ports/IGeometryEngine";
 
@@ -36,6 +37,7 @@ function setReadyState(): void {
         panelDifusor: { type: "panel-difusor", contourId: "contour-1", mesh: mesh() },
       },
     ] as Assembly[],
+    geometrySettings: useSettingsStore.getState().settings.toJSON(),
     error: null,
   });
 }
@@ -48,11 +50,13 @@ describe("ExportPanel", () => {
   let originalCreateObjectURL: typeof URL.createObjectURL;
 
   beforeEach(() => {
+    useSettingsStore.setState({ settings: useSettingsStore.getState().settings.reset() });
     useProjectStore.setState({
       status: "empty",
       fileName: null,
       contours: [],
       assemblies: [],
+      geometrySettings: null,
       error: null,
     });
     originalCreateObjectURL = URL.createObjectURL;
@@ -90,6 +94,14 @@ describe("ExportPanel", () => {
       .map((r) => r.value)
       .find((el) => el instanceof HTMLAnchorElement) as HTMLAnchorElement;
     expect(anchor.download).toBe("corazon.zip");
+  });
+
+  it("deshabilita la exportación si la configuración visible no coincide con la geometría", () => {
+    setReadyState();
+    useSettingsStore.getState().setParam("holgura", 1);
+
+    render(<ExportPanel exporter={exporter} />);
+    expect(screen.getByRole("button", { name: /exportar zip/i })).toBeDisabled();
   });
 
   it("cambia el formato STL", () => {

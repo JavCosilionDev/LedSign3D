@@ -21,6 +21,22 @@ class FakeGateway implements IGeometryGateway {
   }
 }
 
+class DeferredGateway implements IGeometryGateway {
+  calls: { contours: readonly Contour[]; settings: ProjectSettings }[] = [];
+  private readonly resolvers: ((assemblies: Assembly[]) => void)[] = [];
+
+  generateAssemblies(contours: readonly Contour[], settings: ProjectSettings): Promise<Assembly[]> {
+    this.calls.push({ contours, settings });
+    return new Promise<Assembly[]>((resolve) => {
+      this.resolvers.push(resolve);
+    });
+  }
+
+  resolve(index: number, assemblies: Assembly[]): void {
+    this.resolvers[index]?.(assemblies);
+  }
+}
+
 function resetStores(): void {
   useProjectStore.setState({
     status: "empty",
@@ -28,6 +44,7 @@ function resetStores(): void {
     svgSource: null,
     contours: [],
     assemblies: [],
+    geometrySettings: null,
     error: null,
   });
   useSettingsStore.setState({ settings: useSettingsStore.getState().settings.reset() });
@@ -58,6 +75,9 @@ describe("useModelPipeline", () => {
     expect(Math.abs(gateway.calls[0].contours[0].boundingBox.minY)).toBeCloseTo(50, 6);
     expect(useProjectStore.getState().status).toBe("ready");
     expect(useProjectStore.getState().assemblies).toHaveLength(1);
+    expect(useProjectStore.getState().geometrySettings).toEqual(
+      useSettingsStore.getState().settings.toJSON(),
+    );
   });
 
   it("cambiar el tamaño máximo del SVG regenera con la nueva escala", async () => {
@@ -96,6 +116,36 @@ describe("useModelPipeline", () => {
 
     await waitFor(() => expect(useProjectStore.getState().status).toBe("error"));
     expect(gateway.calls).toHaveLength(0);
+  });
+
+  it("ignora el resultado de una generación anterior", async () => {
+    const gateway = new DeferredGateway();
+    renderHook(() => useModelPipeline(gateway));
+
+    const svg = (x: number) =>
+      `<svg xmlns="http://www.w3.org/2000/svg"><rect x="${x}" width="10" height="10"/></svg>`;
+
+    await act(async () => {
+      useProjectStore.getState().setSvgSource(svg(0), "a.svg");
+    });
+    await waitFor(() => expect(gateway.calls).toHaveLength(1));
+
+    await act(async () => {
+      useProjectStore.getState().setSvgSource(svg(20), "b.svg");
+    });
+    await waitFor(() => expect(gateway.calls).toHaveLength(2));
+
+    // La primera generación termina después de lanzarse la segunda: su
+    // resultado ya no debe aplicarse.
+    await act(async () => {
+      gateway.resolve(0, [{ contourId: "old" }]);
+    });
+    expect(useProjectStore.getState().assemblies).toEqual([]);
+
+    await act(async () => {
+      gateway.resolve(1, [{ contourId: "new" }]);
+    });
+    expect(useProjectStore.getState().assemblies).toEqual([{ contourId: "new" }]);
   });
 
   it("un cambio de parámetros regenera el modelo (debounced)", async () => {

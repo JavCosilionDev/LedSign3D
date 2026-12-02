@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useSettingsStore } from "./settingsStore";
 import { useProjectStore } from "./projectStore";
-import { DEFAULT_PROJECT_SETTINGS } from "../../domain/value-objects/ProjectSettings";
+import {
+  DEFAULT_PROJECT_SETTINGS,
+  ProjectSettings,
+} from "../../domain/value-objects/ProjectSettings";
 
 describe("useSettingsStore", () => {
   beforeEach(() => {
@@ -35,30 +38,40 @@ describe("useProjectStore", () => {
       svgSource: null,
       contours: [],
       assemblies: [],
+      geometrySettings: null,
       error: null,
     });
   });
 
-  it("setSvgSource pone el estado en parsing con el contenido", () => {
+  it("setSvgSource pone el estado en parsing y limpia la geometría anterior", () => {
     useProjectStore.getState().setSvgSource("<svg/>", "test.svg");
     const s = useProjectStore.getState();
     expect(s.svgSource).toBe("<svg/>");
     expect(s.fileName).toBe("test.svg");
     expect(s.status).toBe("parsing");
+    expect(s.assemblies).toHaveLength(0);
+    expect(s.geometrySettings).toBeNull();
   });
 
-  it("setAssemblies pasa el estado a ready", () => {
-    useProjectStore.getState().setAssemblies([{ contourId: "c0" }]);
-    expect(useProjectStore.getState().status).toBe("ready");
+  it("setAssemblies pasa el estado a ready y guarda la configuración usada", () => {
+    const settings = ProjectSettings.create().toJSON();
+    useProjectStore.getState().setAssemblies([{ contourId: "c0" }], settings);
+    const s = useProjectStore.getState();
+    expect(s.status).toBe("ready");
+    expect(s.geometrySettings).toEqual(settings);
+    expect(s.error).toBeNull();
   });
 
   it("clear reinicia todo el estado", () => {
     useProjectStore.getState().setSvgSource("<svg/>", "a.svg");
-    useProjectStore.getState().setAssemblies([{ contourId: "c0" }]);
+    useProjectStore
+      .getState()
+      .setAssemblies([{ contourId: "c0" }], ProjectSettings.create().toJSON());
     useProjectStore.getState().clear();
     const s = useProjectStore.getState();
     expect(s.status).toBe("empty");
     expect(s.svgSource).toBeNull();
     expect(s.assemblies).toHaveLength(0);
+    expect(s.geometrySettings).toBeNull();
   });
 });
