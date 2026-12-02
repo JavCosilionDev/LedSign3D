@@ -1,8 +1,12 @@
 # ADR-0006: Visor 3D con Three.js y ensamblaje apilado
 
+> **Nota (v0.2):** el posicionamiento por apilado descrito aquí fue sustituido
+> por el modelo de encaje de [ADR-0008](0008-encaje-tapa-suelo-guia-central.md).
+> La escena, cámara, cuadrícula y colores siguen vigentes.
+
 ## Estado
 
-Aceptado (v0.1).
+Aceptado (v0.1). Posicionamiento actualizado por ADR-0008 (v0.2).
 
 ## Contexto
 

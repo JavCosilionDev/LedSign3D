@@ -24,6 +24,8 @@ tres piezas con encastres tipo "click":
   valores por defecto y advertencias de consistencia geométrica.
 - **Vista 3D en tiempo real** (Three.js + OrbitControls) del ensamblaje completo,
   con cuadrícula adaptativa al tamaño del modelo y centrado automático.
+  Modos **Ensamblado** (encaje real: tapa apoyada en el suelo y panel al ras) y
+  **Explosionado** (inspección de las tres piezas).
 - Generación de geometría en un **Web Worker** (no bloquea la UI), con Manifold
   (WASM) para extrusión/booleanos y cavalier-contours para offset 2D.
 - Exportación **STL** (binario o ASCII) por pieza, organizada en un ZIP con
@@ -81,7 +83,7 @@ geometría en Node.
 src/
 ├── domain/                # Entidades, value-objects y puertos (interfaces)
 │   ├── entities/          # Contour, Part, Assembly
-│   ├── value-objects/     # ProjectSettings (12 parámetros), Polygon2D, GeometryUtils
+│   ├── value-objects/     # ProjectSettings (13 parámetros), AssemblyFit, Polygon2D, GeometryUtils
 │   └── ports/             # IOffsetService, IGeometryEngine, ISvgParser, IGeometryGateway…
 ├── application/           # Casos de uso
 │   ├── use-cases/         # ParseSvg, BuildAssembliesFromContours, ExportStlZip
@@ -94,7 +96,7 @@ src/
 └── ui/                    # React + Zustand + Three.js
     ├── components/        # FileDrop, ParameterPanel, ExportPanel, SvgPreview2D
     ├── state/             # settingsStore, projectStore, useModelPipeline
-    ├── three-viewer/      # ViewerScene, Viewer, assemblyPlacement
+    ├── three-viewer/      # ViewerScene, Viewer (toggle ensamblado/explosionado), assemblyPlacement
     └── utils/             # download
 ```
 
@@ -119,6 +121,7 @@ Los ADRs documentan las decisiones importantes:
 | [0005](docs/adr/0005-exportacion-stl-zip.md)             | Exportación v0.1 solo STL + ZIP                          |
 | [0006](docs/adr/0006-visor-threejs.md)                   | Visor Three.js y ensamblaje apilado                      |
 | [0007](docs/adr/0007-tamano-svg-y-vista-centrada.md)     | Tamaño del letrero (Configurar SVG) y vista centrada     |
+| [0008](docs/adr/0008-encaje-tapa-suelo-guia-central.md)  | Encaje tapa-suelo, guía central y vistas 3D              |
 
 ## Stack
 
