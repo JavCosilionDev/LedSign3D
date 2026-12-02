@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Assembly } from "../../domain/entities/Assembly";
 import type { PartType } from "../../domain/entities/Part";
-import { assemblyPlacements } from "./assemblyPlacement";
+import type { AssemblyFit } from "../../domain/value-objects/AssemblyFit";
+import { assemblyPlacements, type AssemblyViewMode } from "./assemblyPlacement";
 import { toBufferGeometry } from "./threeMeshConversion";
 
 /** Colores por tipo de pieza (coherentes con la leyenda del plan: tapa=verde, panel=cian, base=gris). */
@@ -86,16 +87,21 @@ export class ViewerScene {
   }
 
   /** Reemplaza el contenido 3D por los ensamblajes dados, centra el modelo y encuadra la cámara. */
-  setAssemblies(assemblies: readonly Assembly[]): void {
+  setAssemblies(
+    assemblies: readonly Assembly[],
+    fit: AssemblyFit,
+    mode: AssemblyViewMode = "assembled",
+  ): void {
     if (!this.scene) return;
     this.clearRoot();
     this.root.position.set(0, 0, 0);
 
-    // Cada ensamblaje se apila en vertical (base → tapa → panel). Las mallas
-    // ya conservan las coordenadas del SVG, por lo que las piezas mantienen su
-    // disposición relativa original (sin reordenarlas en fila).
+    // Cada ensamblaje se coloca con el modelo de encaje: la tapa apoya en el
+    // suelo y el panel queda al ras (o se separan en modo explosionado). Las
+    // mallas conservan las coordenadas del SVG, así que las piezas mantienen
+    // su disposición relativa original en XY.
     for (const assembly of assemblies) {
-      for (const { part, zOffset } of assemblyPlacements(assembly)) {
+      for (const { part, zOffset } of assemblyPlacements(assembly, fit, mode)) {
         if (!part.mesh) continue;
         const geometry = toBufferGeometry(part.mesh);
         const material = new THREE.MeshStandardMaterial({

@@ -1,33 +1,48 @@
 import type { Assembly } from "../../domain/entities/Assembly";
 import { assemblyParts } from "../../domain/entities/Assembly";
 import type { Part } from "../../domain/entities/Part";
-import { meshZRange } from "../../infrastructure/geometry/MeshUtils";
+import type { AssemblyFit } from "../../domain/value-objects/AssemblyFit";
+
+export type AssemblyViewMode = "assembled" | "exploded";
+
+/** Separación visual entre piezas en el modo explosionado (mm). */
+export const EXPLODE_GAP = 12;
 
 export interface PartPlacement {
   readonly part: Part;
-  /** Desplazamiento vertical (Z del modelo) para ensamblar esta pieza. */
+  /** Desplazamiento vertical (Z del modelo) para colocar esta pieza. */
   readonly zOffset: number;
 }
 
 /**
- * Posiciona las piezas de un ensamblaje apiladas en vertical (Z):
- * la base en el origen, la tapa sobre la base y el panel sobre la tapa.
- * Cada pieza se coloca de modo que su z mínimo (local) coincide con el
- * z máximo de la pieza anterior (montaje apretado).
+ * Posiciona las piezas de un ensamblaje usando el modelo de encaje:
  *
- * Las piezas mantienen la disposición relativa del SVG: los vértices de cada
- * malla conservan sus coordenadas originales, por lo que no se reordenan.
+ *  - assembled: la tapa apoya en el suelo de la base, el labio rodea la guía
+ *    central y el panel queda al ras dentro del rebaje.
+ *  - exploded: las piezas se separan en Z para inspeccionarlas, conservando
+ *    su orden base → tapa → panel.
+ *
+ * No usa el bounding box de las mallas: las superficies de apoyo son datos
+ * del `AssemblyFit`, no una consecuencia accidental de la geometría.
  */
-export function assemblyPlacements(assembly: Assembly): PartPlacement[] {
-  const parts = assemblyParts(assembly);
+export function assemblyPlacements(
+  assembly: Assembly,
+  fit: AssemblyFit,
+  mode: AssemblyViewMode = "assembled",
+): PartPlacement[] {
+  const baseZ = 0;
+  const tapaZ =
+    mode === "assembled"
+      ? fit.z.tapaBottom
+      : fit.z.baseFloorTop + Math.max(fit.base.outerWallHeight, fit.base.guideHeight) + EXPLODE_GAP;
+  const panelZ =
+    mode === "assembled" ? fit.z.panelBottom : tapaZ + fit.tapa.wallHeight + EXPLODE_GAP;
+
   const placements: PartPlacement[] = [];
-  let top = 0;
-  for (const part of parts) {
+  for (const part of assemblyParts(assembly)) {
     if (!part.mesh) continue;
-    const { minZ } = meshZRange(part.mesh);
-    const zOffset = top - minZ;
+    const zOffset = part.type === "base" ? baseZ : part.type === "tapa" ? tapaZ : panelZ;
     placements.push({ part, zOffset });
-    top = zOffset + meshZRange(part.mesh).maxZ;
   }
   return placements;
 }
