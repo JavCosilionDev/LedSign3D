@@ -84,8 +84,19 @@ export function FileDrop() {
       >
         <div>{fileName ? `✓ ${fileName}` : "Arrastra tu SVG aquí"}</div>
         <div className="hint">o haz clic para seleccionar (SVG, máx. 10 MB)</div>
-        <input ref={inputRef} type="file" accept=".svg,image/svg+xml" onChange={onChange} />
       </div>
+      {/*
+        El input vive fuera de la zona clicable: si estuviera dentro, el click
+        que abre el diálogo burbujearía de vuelta al contenedor y lo abriría
+        otra vez.
+      */}
+      <input
+        ref={inputRef}
+        className="filedrop-input"
+        type="file"
+        accept=".svg,image/svg+xml"
+        onChange={onChange}
+      />
     </section>
   );
 }

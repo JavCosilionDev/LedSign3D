@@ -228,7 +228,7 @@ body {
   border-color: var(--success);
 }
 
-.filedrop input[type="file"] {
+.filedrop-input {
   display: none;
 }
 

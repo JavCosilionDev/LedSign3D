@@ -7,7 +7,9 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // El navegador consume el object URL después del click; revocarlo en el
+  // mismo tick puede cancelar la descarga en algunos navegadores.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /** Convierte un nombre de archivo a un slug seguro (sin extensión ni acentos). */

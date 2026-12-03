@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import { FileDrop } from "./FileDrop";
 import { useProjectStore } from "../state/projectStore";
@@ -19,6 +19,10 @@ describe("FileDrop", () => {
       geometrySettings: null,
       error: null,
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   function selectFile(file: File): void {
@@ -52,5 +56,25 @@ describe("FileDrop", () => {
 
     await waitFor(() => expect(useProjectStore.getState().status).toBe("error"));
     expect(useProjectStore.getState().error).toMatch(/10 MB/);
+  });
+
+  it("abre un solo diálogo al hacer clic en la zona", () => {
+    render(<FileDrop />);
+    const input = document.querySelector("input[type='file']") as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => undefined);
+
+    fireEvent.click(document.querySelector(".filedrop") as HTMLElement);
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("no vuelve a abrir el diálogo cuando el clic nace en el input", () => {
+    render(<FileDrop />);
+    const input = document.querySelector("input[type='file']") as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => undefined);
+
+    fireEvent.click(input);
+
+    expect(clickSpy).not.toHaveBeenCalled();
   });
 });
