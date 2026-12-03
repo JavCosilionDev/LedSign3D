@@ -7,15 +7,26 @@ import {
 } from "../../domain/value-objects/GeometryUtils";
 import { boundingBoxOfPoints } from "../../domain/value-objects/BoundingBox";
 
+/** Regla de relleno SVG aplicada a un conjunto de subcaminos. */
+export type FillRule = "evenodd" | "nonzero";
+
 /**
  * Agrupa los polígonos planos extraídos del SVG en contornos (exterior +
- * agujeros) aplicando la regla de relleno even-odd.
+ * agujeros) aplicando la regla de relleno indicada.
  *
- * Un polígono en profundidad par es una región rellena (exterior); en
- * profundidad impar es un agujero. Las islas dentro de un agujero
- * (profundidad par > 0) se tratan como contornos independientes.
+ * - `evenodd`: un polígono en profundidad par es una región rellena
+ *   (exterior); en profundidad impar es un agujero.
+ * - `nonzero`: se acumula el sentido de giro de toda la cadena de
+ *   anidamiento. Una región es agujero cuando la suma de sentidos es cero
+ *   (interior con orientación opuesta al exterior).
+ *
+ * Las islas rellenas dentro de un agujero se tratan como contornos
+ * independientes en ambas reglas.
  */
-export function buildContours(polygons: readonly Polygon2D[]): Contour[] {
+export function buildContours(
+  polygons: readonly Polygon2D[],
+  fillRule: FillRule = "evenodd",
+): Contour[] {
   const valid: Polygon2D[] = polygons.filter(
     (p) => p.points.length >= 3 && Math.abs(signedArea(p)) > 1e-9,
   );
@@ -56,6 +67,18 @@ export function buildContours(polygons: readonly Polygon2D[]): Contour[] {
     depth[i] = d;
   }
 
+  // Sentido de giro acumulado para la regla nonzero. El padre siempre tiene
+  // mayor área y aparece antes en `sorted`, así que su valor ya está calculado.
+  const orientation = sorted.map((entry) => (signedArea(entry.polygon) >= 0 ? 1 : -1));
+  const winding = new Array<number>(sorted.length).fill(0);
+  for (let i = 0; i < sorted.length; i++) {
+    winding[i] = (parent[i] === -1 ? 0 : winding[parent[i]]) + orientation[i];
+  }
+
+  const isHole = sorted.map((_, i) =>
+    fillRule === "evenodd" ? depth[i] % 2 !== 0 : winding[i] === 0,
+  );
+
   const childrenOf = (k: number): number[] => {
     const out: number[] = [];
     for (let i = 0; i < parent.length; i++) {
@@ -66,10 +89,13 @@ export function buildContours(polygons: readonly Polygon2D[]): Contour[] {
 
   const contours: Contour[] = [];
   for (let k = 0; k < sorted.length; k++) {
-    if (depth[k] % 2 !== 0) continue; // solo profundidades pares (exteriores)
+    if (isHole[k]) continue; // solo regiones rellenas (exteriores o islas)
+    // Una región rellena contenida en otra región rellena ya está cubierta
+    // (caso típico de nonzero con subcaminos en el mismo sentido).
+    if (parent[k] !== -1 && !isHole[parent[k]]) continue;
     const outer = ensureOrientation(sorted[k].polygon, false);
     const holes = childrenOf(k)
-      .filter((idx) => depth[idx] === depth[k] + 1)
+      .filter((idx) => isHole[idx])
       .map((idx) => ensureOrientation(sorted[idx].polygon, true));
 
     contours.push({

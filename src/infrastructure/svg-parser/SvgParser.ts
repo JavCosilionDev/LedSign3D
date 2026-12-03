@@ -4,7 +4,7 @@ import type { ISvgParser } from "../../domain/ports/ISvgParser";
 import { Matrix2D, parseTransform } from "./Matrix2D";
 import { shapeToPath } from "./shapesToPath";
 import { flattenPathData } from "./pathDataParser";
-import { buildContours } from "./contourBuilder";
+import { buildContours, type FillRule } from "./contourBuilder";
 
 /** Etiquetas que agrupan y propagan el sistema de coordenadas. */
 const CONTAINER_TAGS = new Set(["svg", "g", "a"]);
@@ -37,6 +37,28 @@ const COARSE_TOLERANCE = 1;
 const DEFAULT_DOC_SIZE = 100;
 
 /**
+ * Estilo heredable que afecta a la geometría extraída. `fill` no oculta a los
+ * hijos (pueden sobrescribirlo), pero `opacity`, `display` y `visibility` sí
+ * condicionan el subárbol.
+ */
+interface StyleState {
+  readonly fill: string;
+  readonly fillRule: FillRule;
+  readonly fillOpacity: number;
+  readonly visibility: string;
+  readonly subtreeVisible: boolean;
+}
+
+/** Valores iniciales del documento: relleno negro y even-odd (compatibilidad v0.1). */
+const DEFAULT_STYLE: StyleState = {
+  fill: "black",
+  fillRule: "evenodd",
+  fillOpacity: 1,
+  visibility: "visible",
+  subtreeVisible: true,
+};
+
+/**
  * Parser de SVG a contornos 2D cerrados.
  *
  * - Requiere un SVG ya SANITIZADO (ver SvgSanitizer).
@@ -46,6 +68,8 @@ const DEFAULT_DOC_SIZE = 100;
  * - Aplica transformaciones de grupos y elementos (translate/scale/rotate/...).
  * - Convierte del sistema de coordenadas de SVG (Y hacia abajo) al estándar
  *   (Y hacia arriba) para que la geometría 3D y el STL no queden espejados.
+ * - Respeta `fill`, `fill-rule`, `fill-opacity`, `opacity`, `display` y
+ *   `visibility`, incluyendo la herencia desde grupos y la raíz.
  * - Muestrea las curvas con tolerancia adaptativa al tamaño del documento,
  *   dando un suavizado uniforme (~256 segmentos por círculo) en todos los SVGs.
  * - v0.1: ignora texto, imágenes y referencias externas.
@@ -62,9 +86,30 @@ export class SvgParser implements ISvgParser {
     }
 
     const tolerance = this.computeTolerance(root);
-    const polygons: Polygon2D[] = [];
-    this.walk(root, parseTransform(root.getAttribute("transform")), polygons, tolerance);
-    return buildContours(polygons);
+    const polygonsByRule = new Map<FillRule, Polygon2D[]>();
+    const rootStyle = styleFor(root, DEFAULT_STYLE);
+    if (rootStyle.subtreeVisible) {
+      this.walk(
+        root,
+        parseTransform(root.getAttribute("transform")),
+        polygonsByRule,
+        tolerance,
+        rootStyle,
+      );
+    }
+    return this.buildContoursByRule(polygonsByRule);
+  }
+
+  /** Construye contornos por regla de relleno y renumera para evitar ids repetidos. */
+  private buildContoursByRule(polygonsByRule: ReadonlyMap<FillRule, Polygon2D[]>): Contour[] {
+    const contours: Contour[] = [];
+    for (const [fillRule, polygons] of polygonsByRule) {
+      for (const contour of buildContours(polygons, fillRule)) {
+        const index = contours.length + 1;
+        contours.push({ ...contour, id: `contour-${index}`, name: `forma-${index}` });
+      }
+    }
+    return contours;
   }
 
   /** Tolerancia de muestreo para ~CIRCLE_SEGMENTS segmentos por vuelta de círculo. */
@@ -78,16 +123,32 @@ export class SvgParser implements ISvgParser {
     const viewBox = parseViewBox(root.getAttribute("viewBox"));
     if (viewBox) return viewBox;
     const coarse: Polygon2D[] = [];
-    this.walk(root, parseTransform(root.getAttribute("transform")), coarse, COARSE_TOLERANCE);
+    const byRule = new Map<FillRule, Polygon2D[]>();
+    this.walk(
+      root,
+      parseTransform(root.getAttribute("transform")),
+      byRule,
+      COARSE_TOLERANCE,
+      styleFor(root, DEFAULT_STYLE),
+    );
+    for (const polygons of byRule.values()) coarse.push(...polygons);
     const size = boundingBoxMaxDimension(coarse);
     return size > 0 ? size : DEFAULT_DOC_SIZE;
   }
 
-  private walk(el: Element, matrixToRoot: Matrix2D, out: Polygon2D[], tolerance: number): void {
+  private walk(
+    el: Element,
+    matrixToRoot: Matrix2D,
+    out: Map<FillRule, Polygon2D[]>,
+    tolerance: number,
+    inherited: StyleState,
+  ): void {
     for (const child of Array.from(el.children)) {
       const tag = child.tagName.toLowerCase();
       if (SKIP_TAGS.has(tag)) continue;
-      if (isHidden(child)) continue;
+
+      const style = styleFor(child, inherited);
+      if (!style.subtreeVisible) continue;
 
       // Matriz que mapea las coordenadas locales del hijo a la raíz,
       // combinando la del padre con el transform propio del hijo.
@@ -95,8 +156,10 @@ export class SvgParser implements ISvgParser {
 
       const d = shapeToPath(tag, readAttrs(child));
       if (d) {
+        if (!isPaintable(style)) continue;
+        const bucket = bucketFor(out, style.fillRule);
         for (const poly of flattenPathData(d, tolerance)) {
-          out.push({
+          bucket.push({
             points: poly.points.map((p) => {
               const t = childMatrix.apply(p);
               // SVG usa Y hacia abajo; se invierte para coordenadas estándar.
@@ -109,10 +172,92 @@ export class SvgParser implements ISvgParser {
       }
 
       if (CONTAINER_TAGS.has(tag)) {
-        this.walk(child, childMatrix, out, tolerance);
+        this.walk(child, childMatrix, out, tolerance, style);
       }
     }
   }
+}
+
+function bucketFor(out: Map<FillRule, Polygon2D[]>, fillRule: FillRule): Polygon2D[] {
+  let bucket = out.get(fillRule);
+  if (!bucket) {
+    bucket = [];
+    out.set(fillRule, bucket);
+  }
+  return bucket;
+}
+
+/** ¿El elemento pinta una región rellena con el estilo efectivo? */
+function isPaintable(style: StyleState): boolean {
+  return (
+    style.subtreeVisible &&
+    style.visibility !== "hidden" &&
+    style.fill.trim().toLowerCase() !== "none" &&
+    style.fillOpacity > 0
+  );
+}
+
+/**
+ * Combina los atributos de presentación y el `style` inline del elemento con
+ * el estilo heredado. El estilo inline tiene prioridad sobre el atributo.
+ */
+function styleFor(el: Element, inherited: StyleState): StyleState {
+  const inline = parseInlineStyle(el.getAttribute("style") ?? "");
+  const own = (name: string): string | undefined => {
+    const value = inline[name] ?? el.getAttribute(name) ?? undefined;
+    return value === undefined || value.trim() === "" ? undefined : value;
+  };
+
+  const fill = own("fill")?.trim() ?? inherited.fill;
+  const fillRule = parseFillRule(own("fill-rule")) ?? inherited.fillRule;
+  const fillOpacity = parseOpacity(own("fill-opacity")) ?? inherited.fillOpacity;
+  const ownOpacity = parseOpacity(own("opacity")) ?? 1;
+  const display = (own("display") ?? "").trim().toLowerCase();
+  const visibility = (own("visibility") ?? inherited.visibility).trim().toLowerCase();
+
+  return {
+    fill,
+    fillRule,
+    fillOpacity,
+    visibility,
+    subtreeVisible: inherited.subtreeVisible && ownOpacity > 0 && display !== "none",
+  };
+}
+
+/** Parsea declaraciones CSS inline de forma tolerante (`prop: valor; ...`). */
+function parseInlineStyle(style: string): Record<string, string> {
+  const declarations: Record<string, string> = {};
+  for (const declaration of style.split(";")) {
+    const colon = declaration.indexOf(":");
+    if (colon === -1) continue;
+    const name = declaration.slice(0, colon).trim().toLowerCase();
+    const value = declaration
+      .slice(colon + 1)
+      .replace(/\s*!important\s*$/i, "")
+      .trim();
+    if (name) declarations[name] = value;
+  }
+  return declarations;
+}
+
+function parseFillRule(value: string | undefined): FillRule | undefined {
+  switch (value?.trim().toLowerCase()) {
+    case "evenodd":
+    case "even-odd":
+      return "evenodd";
+    case "nonzero":
+    case "non-zero":
+      return "nonzero";
+    default:
+      return undefined;
+  }
+}
+
+function parseOpacity(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return undefined;
+  return Math.min(1, Math.max(0, parsed));
 }
 
 /** Lee el viewBox "minX minY width height" y devuelve la dimensión más larga. */
@@ -149,13 +294,4 @@ function readAttrs(el: Element): Record<string, string> {
     attrs[attr.name] = attr.value;
   }
   return attrs;
-}
-
-function isHidden(el: Element): boolean {
-  const style = el.getAttribute("style") ?? "";
-  return (
-    el.getAttribute("display") === "none" ||
-    el.getAttribute("visibility") === "hidden" ||
-    /display\s*:\s*none/i.test(style)
-  );
 }

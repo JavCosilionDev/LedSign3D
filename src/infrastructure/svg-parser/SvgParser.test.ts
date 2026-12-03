@@ -94,6 +94,43 @@ describe("SvgParser", () => {
     expect(parser.parse(svg)).toHaveLength(0);
   });
 
+  it("ignora formas con fill=none y conserva las que sobrescriben el fill heredado", () => {
+    const svg = wrap(
+      '<g fill="none">' +
+        '<rect x="0" y="0" width="5" height="5"/>' +
+        '<rect x="20" y="0" width="5" height="5" fill="#000"/>' +
+        "</g>",
+    );
+    const contours = parser.parse(svg);
+    expect(contours).toHaveLength(1);
+    expect(contours[0].boundingBox.minX).toBeCloseTo(20, 6);
+  });
+
+  it("ignora formas con opacity=0, fill-opacity=0 o style equivalente", () => {
+    const svg = wrap(
+      '<rect x="0" y="0" width="5" height="5" opacity="0"/>' +
+        '<rect x="10" y="0" width="5" height="5" fill-opacity="0"/>' +
+        '<rect x="20" y="0" width="5" height="5" style="fill:none;opacity:1"/>' +
+        '<rect x="30" y="0" width="5" height="5" style="opacity:0"/>',
+    );
+    expect(parser.parse(svg)).toHaveLength(0);
+  });
+
+  it("hereda fill-rule desde un grupo y distingue nonzero de evenodd", () => {
+    const square = (x: number, size: number) =>
+      `<rect x="${x}" y="0" width="${size}" height="${size}"/>`;
+    const inner = (x: number, size: number) =>
+      `<rect x="${x + 20}" y="20" width="${size}" height="${size}"/>`;
+
+    const evenOdd = wrap(`<g fill-rule="evenodd">${square(0, 100)}${inner(0, 40)}</g>`);
+    const nonzero = wrap(`<g fill-rule="nonzero">${square(0, 100)}${inner(0, 40)}</g>`);
+
+    expect(parser.parse(evenOdd)).toHaveLength(1);
+    expect(parser.parse(evenOdd)[0].holes).toHaveLength(1);
+    expect(parser.parse(nonzero)).toHaveLength(1);
+    expect(parser.parse(nonzero)[0].holes).toHaveLength(0);
+  });
+
   it("lanza error con SVG inválido", () => {
     expect(() => parser.parse("<svg><unclosed></svg>")).toThrow();
   });

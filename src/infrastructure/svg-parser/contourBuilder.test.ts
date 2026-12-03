@@ -59,6 +59,24 @@ describe("buildContours", () => {
     expect(island).toBeDefined();
   });
 
+  it("con fill-rule evenodd, un polígono interior siempre es agujero", () => {
+    const contours = buildContours([rect(0, 0, 100, 100), rect(30, 30, 70, 70)], "evenodd");
+    expect(contours).toHaveLength(1);
+    expect(contours[0].holes).toHaveLength(1);
+  });
+
+  it("con fill-rule nonzero, un interior con la misma orientación sigue relleno", () => {
+    const contours = buildContours([rect(0, 0, 100, 100), rect(30, 30, 70, 70)], "nonzero");
+    expect(contours).toHaveLength(1);
+    expect(contours[0].holes).toHaveLength(0);
+  });
+
+  it("con fill-rule nonzero, un interior con orientación opuesta es agujero", () => {
+    const contours = buildContours([rect(0, 0, 100, 100), rect(30, 30, 70, 70, true)], "nonzero");
+    expect(contours).toHaveLength(1);
+    expect(contours[0].holes).toHaveLength(1);
+  });
+
   it("descarta polígonos degenerados", () => {
     const degenerate: Polygon2D = {
       points: [
