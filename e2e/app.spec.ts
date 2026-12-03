@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import JSZip from "jszip";
 import { HEART_SVG, LINE_ONLY_SVG, SMALL_SVG, gridSvg } from "./fixtures";
 
 async function loadSvg(page: Page, name: string, svg: string): Promise<void> {
@@ -80,7 +82,7 @@ test.describe("LEDSign3D e2e", () => {
     await expect(error(page)).toHaveCount(0);
   });
 
-  test("exporta el ZIP con el nombre derivado del SVG", async ({ page }) => {
+  test("exporta un ZIP con nombres y STL binarios válidos", async ({ page }) => {
     await page.goto("/");
     await loadSvg(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
@@ -90,6 +92,37 @@ test.describe("LEDSign3D e2e", () => {
       page.getByRole("button", { name: /exportar zip/i }).click(),
     ]);
     expect(download.suggestedFilename()).toBe("corazon.zip");
+
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    const zip = await JSZip.loadAsync(await readFile(path!));
+    const files = Object.keys(zip.files)
+      .filter((name) => !zip.files[name].dir)
+      .sort();
+
+    expect(files).toEqual(["base/forma-1.stl", "panel-difusor/forma-1.stl", "tapa/forma-1.stl"]);
+
+    for (const name of files) {
+      const data = await zip.files[name].async("nodebuffer");
+      // STL binario: cabecera de 80 bytes + uint32 de triángulos + 50 bytes/tri.
+      expect(data.length).toBeGreaterThan(84);
+      const triangles = data.readUInt32LE(80);
+      expect(triangles).toBeGreaterThan(0);
+      expect(data.length).toBe(84 + triangles * 50);
+    }
+  });
+
+  test("sostiene regeneraciones repetidas sin errores", async ({ page }) => {
+    await page.goto("/");
+    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+
+    const holgura = page.getByLabel("Holgura (valor)");
+    for (let i = 0; i < 8; i++) {
+      await holgura.fill(String(0.4 + i * 0.1));
+      await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+    }
+    await expect(error(page)).toHaveCount(0);
   });
 
   test("muestra error con un SVG sin formas cerradas", async ({ page }) => {
