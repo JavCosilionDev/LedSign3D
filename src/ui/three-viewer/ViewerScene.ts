@@ -103,7 +103,6 @@ export class ViewerScene {
   ): void {
     if (!this.scene) return;
     this.clearRoot();
-    this.root.position.set(0, 0, 0);
 
     // Cada ensamblaje se coloca con el modelo de encaje: la tapa apoya en el
     // suelo y el panel queda al ras (o se separan en modo explosionado). Las
@@ -154,6 +153,10 @@ export class ViewerScene {
 
   /** Centra el modelo horizontalmente en el origen y dimensiona la cuadrícula a su huella. */
   private centerAndSizedGrid(): void {
+    // Se parte de un origen limpio para que el centro medido no dependa del
+    // desplazamiento anterior; al cambiar solo de vista no se llama a este
+    // método y el centrado se conserva.
+    this.root.position.set(0, 0, 0);
     this.root.updateWorldMatrix(true, false);
     const box = new THREE.Box3().setFromObject(this.root);
     const size = box.getSize(new THREE.Vector3());
