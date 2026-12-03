@@ -24,6 +24,14 @@ const GRID_COLOR2 = 0x1d2129;
 const GRID_MARGIN = 1.3; // la cuadrícula cubre la huella del modelo con ~30 % de margen
 const MIN_GRID_SIZE = 40;
 
+export interface SetAssembliesOptions {
+  /**
+   * Recentrar la cuadrícula y reencuadrar la cámara. `false` conserva la vista
+   * actual; se usa al alternar ensamblado/explosionado.
+   */
+  readonly refit?: boolean;
+}
+
 /**
  * Gestor de la escena Three.js: renderizador, cámara, iluminación,
  * controles de órbita y sincronización con los ensamblajes del proyecto.
@@ -91,6 +99,7 @@ export class ViewerScene {
     assemblies: readonly Assembly[],
     fit: AssemblyFit,
     mode: AssemblyViewMode = "assembled",
+    options: SetAssembliesOptions = {},
   ): void {
     if (!this.scene) return;
     this.clearRoot();
@@ -118,6 +127,10 @@ export class ViewerScene {
         this.root.add(mesh);
       }
     }
+
+    // Al cambiar solo de vista, la huella en X/Z y el apoyo no cambian: se
+    // reutilizan la cuadrícula y la cámara para no perder posición ni zoom.
+    if (options.refit === false) return;
 
     this.centerAndSizedGrid();
     this.frameCamera();

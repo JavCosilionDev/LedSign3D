@@ -5,6 +5,7 @@ import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 import { computeAssemblyFit } from "../../domain/value-objects/AssemblyFit";
 import { ViewerScene } from "./ViewerScene";
 import type { AssemblyViewMode } from "./assemblyPlacement";
+import { shouldRefitView, type ViewerModel } from "./viewerRefit";
 
 /**
  * Visor 3D en tiempo real. Monta la escena Three.js (una sola vez) y la
@@ -20,10 +21,12 @@ export function Viewer() {
   const error = useProjectStore((s) => s.error);
   const currentSettings = useSettingsStore((s) => s.settings);
   const [viewMode, setViewMode] = useState<AssemblyViewMode>("assembled");
+  const modelRef = useRef<ViewerModel | null>(null);
 
   // El visor usa la configuración con la que se generaron las mallas, no la
   // que el usuario está editando en ese momento.
-  const effectiveSettings = geometrySettings ?? currentSettings.toJSON();
+  const currentSettingsValues = useMemo(() => currentSettings.toJSON(), [currentSettings]);
+  const effectiveSettings = geometrySettings ?? currentSettingsValues;
   const fit = useMemo(
     () => computeAssemblyFit(ProjectSettings.fromJSON(effectiveSettings)),
     [effectiveSettings],
@@ -42,7 +45,14 @@ export function Viewer() {
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.setAssemblies(assemblies, fit, viewMode);
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const model: ViewerModel = { assemblies, fit };
+    const refit = shouldRefitView(modelRef.current, model);
+    modelRef.current = model;
+    // Cambiar de vista reconstruye las piezas pero conserva la cámara; solo un
+    // modelo nuevo reencuadra.
+    scene.setAssemblies(assemblies, fit, viewMode, { refit });
   }, [assemblies, fit, viewMode]);
 
   return (
