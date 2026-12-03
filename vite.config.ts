@@ -29,6 +29,11 @@ export default defineConfig({
         "src/domain/entities/**",
         "src/application/**",
         "src/infrastructure/**",
+        "src/ui/state/**",
+        "src/ui/three-viewer/assemblyPlacement.ts",
+        "src/ui/three-viewer/viewerRefit.ts",
+        "src/ui/three-viewer/threeMeshConversion.ts",
+        "src/ui/three-viewer/webglSupport.ts",
       ],
       exclude: [
         "**/ports/**",
