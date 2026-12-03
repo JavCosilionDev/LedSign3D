@@ -46,6 +46,17 @@ describe("SvgSanitizer", () => {
     expect(clean).not.toContain("<a");
   });
 
+  it("conserva fill, fill-rule y estilos de presentación", () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg">' +
+      '<rect width="10" height="10" fill="none" fill-rule="evenodd" style="opacity:0.5"/>' +
+      "</svg>";
+    const clean = sanitizer.sanitize(svg);
+    expect(clean).toContain('fill="none"');
+    expect(clean).toContain('fill-rule="evenodd"');
+    expect(clean).toContain("opacity");
+  });
+
   it("lanza error si el resultado queda vacío", () => {
     expect(() => sanitizer.sanitize("<script>alert(1)</script>")).toThrow();
   });

@@ -128,11 +128,12 @@ export function buildContours(
 }
 
 function bboxContains(outer: BoundingBox, inner: BoundingBox): boolean {
+  const epsilon = 1e-9;
   return (
-    outer.minX <= inner.minX &&
-    outer.maxX >= inner.maxX &&
-    outer.minY <= inner.minY &&
-    outer.maxY >= inner.maxY
+    outer.minX <= inner.minX + epsilon &&
+    outer.maxX >= inner.maxX - epsilon &&
+    outer.minY <= inner.minY + epsilon &&
+    outer.maxY >= inner.maxY - epsilon
   );
 }
 
