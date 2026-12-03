@@ -8,6 +8,8 @@ panel difusor) con encastres tipo click.
 > **Nota:** este documento refleja el plan v0.1. Las decisiones de encaje
 > revisadas (tapa apoyada en el suelo, guía central, holgura centrada y panel
 > al ras) están en [ADR-0008](docs/adr/0008-encaje-tapa-suelo-guia-central.md).
+> El estado de las correcciones pendientes está en el
+> [Plan de corrección](docs/plan-de-correccion.md).
 
 ---
 

@@ -123,6 +123,9 @@ Los ADRs documentan las decisiones importantes:
 | [0007](docs/adr/0007-tamano-svg-y-vista-centrada.md)     | Tamaño del letrero (Configurar SVG) y vista centrada     |
 | [0008](docs/adr/0008-encaje-tapa-suelo-guia-central.md)  | Encaje tapa-suelo, guía central y vistas 3D              |
 
+El estado de las correcciones pendientes y su prioridad se mantiene en el
+[Plan de corrección](docs/plan-de-correccion.md).
+
 ## Stack
 
 - **Lenguaje / Build:** TypeScript (estricto) + Vite
