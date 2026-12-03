@@ -16,21 +16,21 @@
 
 ## Estado actual
 
-| Indicador        | Valor                                                        |
-| ---------------- | ------------------------------------------------------------ |
-| Tests unitarios  | 187 verdes (35 archivos)                                     |
-| Tests e2e        | 9 verdes                                                     |
-| Lint / typecheck | Verdes                                                       |
-| Build            | Verde                                                        |
-| Modelo de encaje | `AssemblyFit` como fuente única (ADR-0008)                   |
-| Worker           | Coalescing latest-wins; sin cancelación cooperativa          |
-| Exportación      | Bloqueada si la configuración visible no coincide con mallas |
+| Indicador        | Valor                                                      |
+| ---------------- | ---------------------------------------------------------- |
+| Tests unitarios  | 199 verdes (36 archivos)                                   |
+| Tests e2e        | 9 verdes                                                   |
+| Lint / typecheck | Verdes                                                     |
+| Build            | Verde                                                      |
+| Modelo de encaje | `AssemblyFit` como fuente única (ADR-0008)                 |
+| Worker           | Coalescing latest-wins; sin cancelación cooperativa        |
+| Exportación      | Bloqueada por configuración distinta o malla no watertight |
 
 **Lectura rápida:** la Fase 0 está cerrada y su criterio de aceptación se
 cumple. El único punto marcado como parcial es la cancelación cooperativa, que
-se dejó fuera de forma consciente (coalescing + descarte). La Fase 1 está casi
-completa; falta la validación watertight y la validación de mallas tras cada
-booleano. Las Fases 2 y 3 siguen abiertas.
+se dejó fuera de forma consciente (coalescing + descarte). La Fase 1 está
+cerrada salvo el cupón físico, que es una validación manual de impresión. Las
+Fases 2 y 3 siguen abiertas.
 
 ---
 
@@ -217,30 +217,31 @@ Hecho:
   error de validación con mensaje, no geometría silenciosamente inválida.
 - Tests de errores en `AssemblyFit.test.ts`.
 
-### 1.4 Validación de mallas y watertight — **Pendiente**
+### 1.4 Validación de mallas y watertight — **Hecho**
 
-Archivos: `manifoldEngine.ts`, `BuildAssembliesFromContours.ts`,
-`ExportStlZip.ts`, nuevo `src/domain/value-objects/MeshValidation.ts` (o similar).
+Archivos: `MeshValidation.ts` y tests, `manifoldEngine.ts`, `ExportStlZip.ts`,
+`ExportPanel.test.tsx`, tests de integración y de builders.
 
-Situación: `Mesh3D` solo lleva `volume` y `triangleCount`; no se comprueba que
-el sólido sea cerrado ni que los booleanos hayan producido una malla válida.
-`ExportStlZip` solo verifica que haya archivos.
+Hecho:
 
-Trabajo:
+- `validateMeshBasics(mesh)` comprueba estructura, vértices finitos, índices en
+  rango, volumen finito `> 0` y triángulos `> 0`.
+- `validateMesh(mesh)` añade topología: cada arista pertenece exactamente a dos
+  triángulos y no hay triángulos degenerados (índices repetidos o área nula).
+- `isWatertight(mesh)` y `assertWatertight(mesh, pieza)` son la puerta única de
+  validación.
+- `ManifoldEngine.finalize` comprueba `status()` y `isEmpty()` de Manifold y
+  valida la malla básica después de cada extrusión o booleano. La memoria WASM
+  se libera en `finally` aunque la validación falle.
+- `ExportStlZip` llama a `assertWatertight` antes de serializar cada pieza; si
+  una malla está abierta o vacía, lanza un error con la ruta de la pieza
+  (`base/forma-1`) y no crea el ZIP.
+- Tests: tetraedro cerrado válido; una cara eliminada falla por aristas; malla
+  vacía, vértices NaN, volumen cero y triángulos degenerados fallan; diferencia
+  que produce un sólido vacío; las tres piezas reales y las integraciones
+  SVG → ensamblaje son watertight; la UI muestra el error de exportación.
 
-- [ ] Validar tras cada booleano: volumen finito y `> 0`, triángulos `> 0`,
-      vértices finitos y sin NaN; usar `status()`/`isEmpty()` de Manifold si la
-      versión instalada lo expone.
-- [ ] Utilidad pura `isWatertight(mesh)`: cada arista compartida por exactamente
-      2 triángulos, sin triángulos degenerados, sin aristas abiertas.
-- [ ] Tests: cubo cerrado pasa; malla con un triángulo eliminado falla; malla
-      vacía falla.
-- [ ] `ExportStlZip` rechaza la exportación con mensaje claro si una pieza no es
-      watertight o está vacía.
-- [ ] Test de integración: exportar una malla inválida falla y no genera ZIP.
-
-Decisión: **watertight es obligatorio y bloquea la exportación** (se mantiene lo
-que ya decía el plan v0.1).
+Decisión vigente: **watertight es obligatorio y bloquea la exportación**.
 
 ### 1.5 Visor con ensamblaje real — **Hecho**
 
@@ -279,8 +280,8 @@ Pendiente:
 - Tests de sección pasan.
 - Los defaults no generan advertencia de interferencia.
 - El visor muestra labio insertado y panel asentado.
-- Exportar una malla vacía o no watertight falla con mensaje.
-- Cupón impreso manualmente valida el click.
+- Exportar una malla vacía o no watertight falla con mensaje y no genera ZIP.
+- Cupón impreso manualmente valida el click (pendiente, validación manual).
 
 ---
 
@@ -484,13 +485,11 @@ Pendiente:
 
 ## Orden recomendado de trabajo
 
-1. **Watertight y validación de mallas** (Fase 1.4): es el mayor riesgo de
-   corrección de negocio; debe bloquear la exportación.
-2. **Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
+1. **Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
    límites.
-3. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
+2. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
    dependencias y gates de CI.
-4. **Cupón físico y decisiones abiertas**: validar el encaje impreso y fijar el
+3. **Cupón físico y decisiones abiertas**: validar el encaje impreso y fijar el
    subconjunto SVG y el presupuesto de rendimiento.
 
 ## Definición de “corrección terminada”
@@ -505,6 +504,9 @@ Pendiente:
 
 ## Historial
 
+- **2026-12-03 (cierre de Fase 1.4):** validación básica tras cada operación de
+  Manifold, utilidad watertight pura y exportación bloqueada para mallas
+  abiertas o vacías. 199 tests unitarios y 9 e2e verdes.
 - **2026-12-02 (cierre de Fase 0):** FileDrop abre un solo diálogo, descarga con
   revocación diferida, Bootstrap eliminado con e2e de red y fallback
   WebGL/ErrorBoundary. 187 tests unitarios y 9 e2e verdes.
