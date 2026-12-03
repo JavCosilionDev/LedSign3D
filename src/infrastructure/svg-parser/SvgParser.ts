@@ -31,10 +31,33 @@ const SKIP_TAGS = new Set([
 
 /** Segmentos objetivo por vuelta completa de círculo (suavizado uniforme). */
 const CIRCLE_SEGMENTS = 256;
-/** Tolerancia gruesa para estimar el tamaño del documento (fallback sin viewBox). */
-const COARSE_TOLERANCE = 1;
 /** Tamaño de documento por defecto si no se puede estimar. */
 const DEFAULT_DOC_SIZE = 100;
+/** Límites de entrada para fallar rápido ante SVG adversariales. */
+const MAX_SOURCE_LENGTH = 10 * 1024 * 1024;
+const MAX_ELEMENTS = 10_000;
+const MAX_VERTICES = 200_000;
+const MAX_DEPTH = 64;
+
+interface ParseBudget {
+  elements: number;
+  vertices: number;
+}
+
+/** Límites de entrada configurables (los tests usan valores pequeños). */
+export interface SvgParserOptions {
+  readonly maxSourceLength?: number;
+  readonly maxElements?: number;
+  readonly maxVertices?: number;
+  readonly maxDepth?: number;
+}
+
+const DEFAULT_LIMITS: Required<SvgParserOptions> = {
+  maxSourceLength: MAX_SOURCE_LENGTH,
+  maxElements: MAX_ELEMENTS,
+  maxVertices: MAX_VERTICES,
+  maxDepth: MAX_DEPTH,
+};
 
 /**
  * Estilo heredable que afecta a la geometría extraída. `fill` no oculta a los
@@ -75,7 +98,16 @@ const DEFAULT_STYLE: StyleState = {
  * - v0.1: ignora texto, imágenes y referencias externas.
  */
 export class SvgParser implements ISvgParser {
+  private readonly limits: Required<SvgParserOptions>;
+
+  constructor(options: SvgParserOptions = {}) {
+    this.limits = { ...DEFAULT_LIMITS, ...options };
+  }
+
   parse(svgSource: string): Contour[] {
+    if (svgSource.length > this.limits.maxSourceLength) {
+      throw new Error(`El SVG supera el límite de ${formatBytes(this.limits.maxSourceLength)}`);
+    }
     const doc = new DOMParser().parseFromString(svgSource, "image/svg+xml");
     if (doc.querySelector("parsererror")) {
       throw new Error("El archivo no es un SVG (XML) válido");
@@ -92,7 +124,8 @@ export class SvgParser implements ISvgParser {
       const rootMatrix = parseTransform(root.getAttribute("transform")).multiply(
         viewportMatrix(root, true),
       );
-      this.walk(root, rootMatrix, polygonsByRule, tolerance, rootStyle);
+      const budget: ParseBudget = { elements: 0, vertices: 0 };
+      this.walk(root, rootMatrix, polygonsByRule, tolerance, rootStyle, budget, 0);
     }
     return this.buildContoursByRule(polygonsByRule);
   }
@@ -115,21 +148,17 @@ export class SvgParser implements ISvgParser {
     return (docSize * Math.PI ** 2) / (4 * CIRCLE_SEGMENTS ** 2);
   }
 
-  /** Dimensión representativa del documento (viewBox o estimación por barrido). */
+  /**
+   * Dimensión representativa del documento. Usa el viewBox o los atributos
+   * width/height de la raíz; no recorre el árbol, así que la estimación y el
+   * parseo no hacen doble barrido.
+   */
   private documentSize(root: Element): number {
     const viewBox = parseViewBox(root.getAttribute("viewBox"));
     if (viewBox) return viewBox;
-    const coarse: Polygon2D[] = [];
-    const byRule = new Map<FillRule, Polygon2D[]>();
-    this.walk(
-      root,
-      parseTransform(root.getAttribute("transform")),
-      byRule,
-      COARSE_TOLERANCE,
-      styleFor(root, DEFAULT_STYLE),
-    );
-    for (const polygons of byRule.values()) coarse.push(...polygons);
-    const size = boundingBoxMaxDimension(coarse);
+    const width = parseLength(root.getAttribute("width")) ?? 0;
+    const height = parseLength(root.getAttribute("height")) ?? 0;
+    const size = Math.max(width, height);
     return size > 0 ? size : DEFAULT_DOC_SIZE;
   }
 
@@ -139,8 +168,18 @@ export class SvgParser implements ISvgParser {
     out: Map<FillRule, Polygon2D[]>,
     tolerance: number,
     inherited: StyleState,
+    budget: ParseBudget,
+    depth: number,
   ): void {
+    if (depth > this.limits.maxDepth) {
+      throw new Error(`El SVG supera la profundidad máxima de ${this.limits.maxDepth} niveles`);
+    }
     for (const child of Array.from(el.children)) {
+      budget.elements++;
+      if (budget.elements > this.limits.maxElements) {
+        throw new Error(`El SVG supera el límite de ${this.limits.maxElements} elementos`);
+      }
+
       const tag = child.tagName.toLowerCase();
       if (SKIP_TAGS.has(tag)) continue;
 
@@ -156,6 +195,10 @@ export class SvgParser implements ISvgParser {
         if (!isPaintable(style)) continue;
         const bucket = bucketFor(out, style.fillRule);
         for (const poly of flattenPathData(d, tolerance)) {
+          budget.vertices += poly.points.length;
+          if (budget.vertices > this.limits.maxVertices) {
+            throw new Error(`El SVG supera el límite de ${this.limits.maxVertices} vértices`);
+          }
           bucket.push({
             points: poly.points.map((p) => {
               const t = childMatrix.apply(p);
@@ -171,7 +214,7 @@ export class SvgParser implements ISvgParser {
       if (CONTAINER_TAGS.has(tag)) {
         const containerMatrix =
           tag === "svg" ? childMatrix.multiply(viewportMatrix(child, false)) : childMatrix;
-        this.walk(child, containerMatrix, out, tolerance, style);
+        this.walk(child, containerMatrix, out, tolerance, style, budget, depth + 1);
       }
     }
   }
@@ -336,6 +379,11 @@ function parseLength(value: string | null): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`;
+  return `${bytes} bytes`;
+}
+
 function positiveOrUndefined(value: number | undefined): number | undefined {
   return value !== undefined && value > 0 ? value : undefined;
 }
@@ -361,23 +409,6 @@ function alignFactor(token: string): number {
   if (token === "min") return 0;
   if (token === "max") return 1;
   return 0.5;
-}
-
-function boundingBoxMaxDimension(polygons: readonly Polygon2D[]): number {
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const poly of polygons) {
-    for (const p of poly.points) {
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-    }
-  }
-  if (!Number.isFinite(minX)) return 0;
-  return Math.max(maxX - minX, maxY - minY);
 }
 
 function readAttrs(el: Element): Record<string, string> {

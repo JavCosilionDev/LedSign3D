@@ -84,6 +84,16 @@ describe("flattenPathData", () => {
     expect(() => flattenPathData("M 0 0 L 10 0 L 10 10 Z", 0)).toThrow(/tolerancia/i);
   });
 
+  it("lanza error si se supera el límite de comandos de un path", () => {
+    const d = "M 0 0 " + "L 1 1 ".repeat(100_001);
+    expect(() => flattenPathData(d, 0.1)).toThrow(/límite de 100000 comandos/i);
+  });
+
+  it("lanza error si se supera el límite de vértices de un path", () => {
+    const d = "M 0 0 " + "1 1 ".repeat(200_001);
+    expect(() => flattenPathData(d, 0.1)).toThrow(/límite de 200000 vértices/i);
+  });
+
   it("lanza error con un comando no soportado", () => {
     expect(() => flattenPathData("M 0 0 X 5 5", 0.1)).toThrow();
   });

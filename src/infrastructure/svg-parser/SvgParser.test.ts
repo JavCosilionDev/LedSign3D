@@ -194,6 +194,29 @@ describe("SvgParser", () => {
     expect(bb.maxY).toBeCloseTo(-50, 6);
   });
 
+  it("rechaza un SVG que supera el límite de tamaño", () => {
+    const limited = new SvgParser({ maxSourceLength: 16 });
+    expect(() => limited.parse("x".repeat(17))).toThrow(/16 bytes/);
+  });
+
+  it("falla rápido con demasiados elementos", () => {
+    const limited = new SvgParser({ maxElements: 5 });
+    expect(() => limited.parse(wrap("<g/>".repeat(6)))).toThrow(/límite de 5 elementos/i);
+  });
+
+  it("falla con demasiada profundidad de anidamiento", () => {
+    const limited = new SvgParser({ maxDepth: 3 });
+    const svg = wrap("<g>".repeat(4) + '<rect width="1" height="1"/>' + "</g>".repeat(4));
+    expect(() => limited.parse(svg)).toThrow(/profundidad máxima de 3/i);
+  });
+
+  it("falla con demasiados vértices", () => {
+    const limited = new SvgParser({ maxVertices: 3 });
+    expect(() => limited.parse(wrap('<rect width="10" height="10"/>'))).toThrow(
+      /límite de 3 vértices/i,
+    );
+  });
+
   it("lanza error con SVG inválido", () => {
     expect(() => parser.parse("<svg><unclosed></svg>")).toThrow();
   });

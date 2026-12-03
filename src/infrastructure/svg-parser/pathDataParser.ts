@@ -8,13 +8,31 @@ import { sampleCubicBezier, sampleQuadraticBezier, sampleArc } from "../geometry
  * implícita de argumentos, flags de arco compactas y tolerancia de muestreo.
  */
 
-export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
+export interface PathLimits {
+  readonly maxCommands?: number;
+  readonly maxVertices?: number;
+}
+
+const DEFAULT_MAX_COMMANDS = 100_000;
+const DEFAULT_MAX_VERTICES = 200_000;
+
+export function flattenPathData(d: string, tolerance = 0.1, limits: PathLimits = {}): Polygon2D[] {
   if (!Number.isFinite(tolerance) || tolerance <= 0) {
     throw new Error("La tolerancia de muestreo debe ser mayor que 0");
   }
 
-  const scanner = new PathScanner(d);
+  const maxCommands = limits.maxCommands ?? DEFAULT_MAX_COMMANDS;
+  const maxVertices = limits.maxVertices ?? DEFAULT_MAX_VERTICES;
+  const scanner = new PathScanner(d, maxCommands);
   const polygons: Polygon2D[] = [];
+
+  let vertexCount = 0;
+  const addVertices = (count: number): void => {
+    vertexCount += count;
+    if (vertexCount > maxVertices) {
+      throw new Error(`El path supera el límite de ${maxVertices} vértices`);
+    }
+  };
 
   let currentPoly: Point2D[] | null = null;
   let current: Point2D = { x: 0, y: 0 };
@@ -35,14 +53,20 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
     if (currentPoly.length > 0) {
       const first = currentPoly[0];
       const last = currentPoly[currentPoly.length - 1];
-      if (first.x !== last.x || first.y !== last.y) currentPoly.push(first);
+      if (first.x !== last.x || first.y !== last.y) {
+        currentPoly.push(first);
+        addVertices(1);
+      }
     }
     polygons.push({ points: currentPoly, isClosed: true });
     currentPoly = null;
   };
 
   const pushPoint = (p: Point2D): void => {
-    if (currentPoly) currentPoly.push(p);
+    if (currentPoly) {
+      currentPoly.push(p);
+      addVertices(1);
+    }
     current = p;
   };
 
@@ -51,14 +75,20 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
 
   const emitCubic = (c1: Point2D, c2: Point2D, c3: Point2D): void => {
     const pts = sampleCubicBezier(current, c1, c2, c3, tolerance);
-    if (currentPoly) currentPoly.push(...pts.slice(1));
+    if (currentPoly) {
+      currentPoly.push(...pts.slice(1));
+      addVertices(pts.length - 1);
+    }
     current = c3;
     lastCtrl = c2;
   };
 
   const emitQuadratic = (c1: Point2D, c2: Point2D): void => {
     const pts = sampleQuadraticBezier(current, c1, c2, tolerance);
-    if (currentPoly) currentPoly.push(...pts.slice(1));
+    if (currentPoly) {
+      currentPoly.push(...pts.slice(1));
+      addVertices(pts.length - 1);
+    }
     current = c2;
     lastCtrl = c1;
   };
@@ -80,6 +110,7 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
         closePolygon();
         const p0 = readPair(rel);
         currentPoly = [{ x: p0.x, y: p0.y }];
+        addVertices(1);
         subpathStart = { x: p0.x, y: p0.y };
         current = { x: p0.x, y: p0.y };
         lastCtrl = null;
@@ -162,7 +193,10 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
           const sweep = scanner.readFlag();
           const end = readPair(rel);
           const pts = sampleArc(current, end, rx, ry, rot, large, sweep, tolerance);
-          if (currentPoly) currentPoly.push(...pts.slice(1));
+          if (currentPoly) {
+            currentPoly.push(...pts.slice(1));
+            addVertices(pts.length - 1);
+          }
           current = end;
         }
         lastCmd = "A";
@@ -186,8 +220,12 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
 class PathScanner {
   private readonly numberPattern = /[+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?/y;
   private pos = 0;
+  private commandCount = 0;
 
-  constructor(private readonly data: string) {}
+  constructor(
+    private readonly data: string,
+    private readonly maxCommands: number,
+  ) {}
 
   atEnd(): boolean {
     this.skipSeparators();
@@ -205,6 +243,10 @@ class PathScanner {
     const ch = this.data[this.pos];
     if (ch === undefined || !/[a-zA-Z]/.test(ch)) {
       throw new Error("Se esperaba un comando de path");
+    }
+    this.commandCount++;
+    if (this.commandCount > this.maxCommands) {
+      throw new Error(`El path supera el límite de ${this.maxCommands} comandos`);
     }
     this.pos++;
     return ch;
