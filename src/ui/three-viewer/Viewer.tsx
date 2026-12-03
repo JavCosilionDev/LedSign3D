@@ -6,6 +6,7 @@ import { computeAssemblyFit } from "../../domain/value-objects/AssemblyFit";
 import { ViewerScene } from "./ViewerScene";
 import type { AssemblyViewMode } from "./assemblyPlacement";
 import { shouldRefitView, type ViewerModel } from "./viewerRefit";
+import { isWebGLAvailable } from "./webglSupport";
 
 /**
  * Visor 3D en tiempo real. Monta la escena Three.js (una sola vez) y la
@@ -21,6 +22,8 @@ export function Viewer() {
   const error = useProjectStore((s) => s.error);
   const currentSettings = useSettingsStore((s) => s.settings);
   const [viewMode, setViewMode] = useState<AssemblyViewMode>("assembled");
+  // La capacidad de WebGL no cambia durante la vida del componente.
+  const [webglAvailable] = useState(isWebGLAvailable);
   const modelRef = useRef<ViewerModel | null>(null);
 
   // El visor usa la configuración con la que se generaron las mallas, no la
@@ -33,16 +36,26 @@ export function Viewer() {
   );
 
   useEffect(() => {
+    if (!webglAvailable) return;
     const container = containerRef.current;
     if (!container) return;
+
     const scene = new ViewerScene();
-    scene.init(container);
+    try {
+      scene.init(container);
+    } catch (err) {
+      // Liberar lo que se haya creado antes de que el ErrorBoundary muestre
+      // el fallback.
+      scene.dispose();
+      throw err;
+    }
+
     sceneRef.current = scene;
     return () => {
       scene.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [webglAvailable]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -58,7 +71,7 @@ export function Viewer() {
   return (
     <main className="viewer">
       <div ref={containerRef} className="viewer-canvas" />
-      {assemblies.length > 0 && (
+      {webglAvailable && assemblies.length > 0 && (
         <div className="viewer-controls" role="group" aria-label="Modo de vista">
           <button
             type="button"
@@ -78,7 +91,15 @@ export function Viewer() {
           </button>
         </div>
       )}
-      {status === "empty" && (
+      {!webglAvailable && (
+        <div className="viewer-overlay">
+          <div className="error-box" role="alert">
+            Tu navegador no soporta WebGL. Activa la aceleración por hardware o usa otro navegador
+            para ver el modelo 3D.
+          </div>
+        </div>
+      )}
+      {webglAvailable && status === "empty" && (
         <div className="viewer-overlay">
           <div className="icon">🧱</div>
           <p>
@@ -89,7 +110,7 @@ export function Viewer() {
           </p>
         </div>
       )}
-      {status === "generating" && (
+      {webglAvailable && status === "generating" && (
         <div className="viewer-overlay">
           <div className="spinner" aria-label="Generando modelo" />
           <p>
@@ -97,7 +118,7 @@ export function Viewer() {
           </p>
         </div>
       )}
-      {status === "error" && error && (
+      {webglAvailable && status === "error" && error && (
         <div className="viewer-overlay">
           <div className="error-box">{error}</div>
         </div>

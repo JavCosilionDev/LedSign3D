@@ -4,6 +4,7 @@ import { SvgPreview2D } from "./components/SvgPreview2D";
 import { SvgSettingsPanel } from "./components/SvgSettingsPanel";
 import { ParameterPanel } from "./components/ParameterPanel";
 import { ExportPanel } from "./components/ExportPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Viewer } from "./three-viewer/Viewer";
 import { GeometryWorkerGateway } from "../infrastructure/workers/GeometryWorkerGateway";
 import { StlExporter } from "../infrastructure/exporters/StlExporter";
@@ -61,7 +62,9 @@ export function App() {
           <ParameterPanel />
           <ExportPanel exporter={exporter} />
         </aside>
-        <Viewer />
+        <ErrorBoundary>
+          <Viewer />
+        </ErrorBoundary>
       </div>
     </div>
   );
