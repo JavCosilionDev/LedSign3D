@@ -89,13 +89,10 @@ export class SvgParser implements ISvgParser {
     const polygonsByRule = new Map<FillRule, Polygon2D[]>();
     const rootStyle = styleFor(root, DEFAULT_STYLE);
     if (rootStyle.subtreeVisible) {
-      this.walk(
-        root,
-        parseTransform(root.getAttribute("transform")),
-        polygonsByRule,
-        tolerance,
-        rootStyle,
+      const rootMatrix = parseTransform(root.getAttribute("transform")).multiply(
+        viewportMatrix(root, true),
       );
+      this.walk(root, rootMatrix, polygonsByRule, tolerance, rootStyle);
     }
     return this.buildContoursByRule(polygonsByRule);
   }
@@ -172,7 +169,9 @@ export class SvgParser implements ISvgParser {
       }
 
       if (CONTAINER_TAGS.has(tag)) {
-        this.walk(child, childMatrix, out, tolerance, style);
+        const containerMatrix =
+          tag === "svg" ? childMatrix.multiply(viewportMatrix(child, false)) : childMatrix;
+        this.walk(child, containerMatrix, out, tolerance, style);
       }
     }
   }
@@ -262,13 +261,106 @@ function parseOpacity(value: string | undefined): number | undefined {
 
 /** Lee el viewBox "minX minY width height" y devuelve la dimensión más larga. */
 function parseViewBox(value: string | null): number | null {
+  const rect = parseViewBoxRect(value);
+  return rect ? Math.max(rect.width, rect.height, 1) : null;
+}
+
+interface ViewBoxRect {
+  readonly minX: number;
+  readonly minY: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function parseViewBoxRect(value: string | null): ViewBoxRect | null {
   if (!value) return null;
   const parts = value
     .split(/[\s,]+/)
     .filter(Boolean)
     .map(Number);
-  if (parts.length < 4 || parts.some((n) => Number.isNaN(n))) return null;
-  return Math.max(parts[2], parts[3], 1);
+  if (parts.length < 4 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [minX, minY, width, height] = parts;
+  if (width <= 0 || height <= 0) return null;
+  return { minX, minY, width, height };
+}
+
+/**
+ * Matriz que mapea las coordenadas del viewBox al viewport del elemento.
+ *
+ * En la raíz se normaliza a las unidades del viewBox: el tamaño físico final
+ * lo decide `svgMaxDimension`, así que un `width="800px"` no debe convertirse
+ * en un letrero de 800 mm. Los `<svg>` anidados sí aplican su viewport real,
+ * porque forma parte del sistema de coordenadas del documento.
+ */
+function viewportMatrix(svg: Element, isRoot: boolean): Matrix2D {
+  const viewBox = parseViewBoxRect(svg.getAttribute("viewBox"));
+  const x = isRoot ? 0 : (parseLength(svg.getAttribute("x")) ?? 0);
+  const y = isRoot ? 0 : (parseLength(svg.getAttribute("y")) ?? 0);
+
+  if (!viewBox) {
+    return isRoot ? Matrix2D.identity() : Matrix2D.translate(x, y);
+  }
+
+  const width = isRoot
+    ? viewBox.width
+    : (positiveOrUndefined(parseLength(svg.getAttribute("width"))) ?? viewBox.width);
+  const height = isRoot
+    ? viewBox.height
+    : (positiveOrUndefined(parseLength(svg.getAttribute("height"))) ?? viewBox.height);
+
+  let scaleX = width / viewBox.width;
+  let scaleY = height / viewBox.height;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  const { align, slice } = parsePreserveAspectRatio(svg.getAttribute("preserveAspectRatio"));
+  if (align !== "none") {
+    const scale = slice ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+    scaleX = scale;
+    scaleY = scale;
+    const [fx, fy] = alignFactors(align);
+    offsetX = (width - viewBox.width * scale) * fx;
+    offsetY = (height - viewBox.height * scale) * fy;
+  }
+
+  return Matrix2D.translate(x + offsetX, y + offsetY)
+    .multiply(Matrix2D.scale(scaleX, scaleY))
+    .multiply(Matrix2D.translate(-viewBox.minX, -viewBox.minY));
+}
+
+function parseLength(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const match = /^[+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?/.exec(value.trim());
+  if (!match) return undefined;
+  const parsed = Number(match[0]);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function positiveOrUndefined(value: number | undefined): number | undefined {
+  return value !== undefined && value > 0 ? value : undefined;
+}
+
+function parsePreserveAspectRatio(value: string | null): { align: string; slice: boolean } {
+  if (!value) return { align: "xMidYMid", slice: false };
+  const tokens = value.trim().split(/\s+/).filter(Boolean);
+  const index = tokens[0]?.toLowerCase() === "defer" ? 1 : 0;
+  const alignToken = tokens[index]?.toLowerCase();
+  if (alignToken === "none") return { align: "none", slice: false };
+  const align = /^x(min|mid|max)y(min|mid|max)$/.test(alignToken ?? "") ? alignToken! : "xMidYMid";
+  const slice = tokens[index + 1]?.toLowerCase() === "slice";
+  return { align, slice };
+}
+
+function alignFactors(align: string): [number, number] {
+  const match = /^x(min|mid|max)y(min|mid|max)$/.exec(align);
+  if (!match) return [0.5, 0.5];
+  return [alignFactor(match[1]), alignFactor(match[2])];
+}
+
+function alignFactor(token: string): number {
+  if (token === "min") return 0;
+  if (token === "max") return 1;
+  return 0.5;
 }
 
 function boundingBoxMaxDimension(polygons: readonly Polygon2D[]): number {

@@ -131,6 +131,69 @@ describe("SvgParser", () => {
     expect(parser.parse(nonzero)[0].holes).toHaveLength(0);
   });
 
+  it("aplica el offset del viewBox raíz", () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100">' +
+      '<rect x="-10" y="-10" width="20" height="20"/></svg>';
+    const contours = parser.parse(svg);
+    const bb = contours[0].boundingBox;
+    expect(bb.minX).toBeCloseTo(40, 6);
+    expect(bb.maxX).toBeCloseTo(60, 6);
+    expect(bb.minY).toBeCloseTo(-60, 6);
+    expect(bb.maxY).toBeCloseTo(-40, 6);
+  });
+
+  it("mapea el viewBox de un <svg> anidado a su viewport", () => {
+    const svg = wrap(
+      '<svg x="100" y="50" width="100" height="100" viewBox="0 0 10 10">' +
+        '<rect width="10" height="10"/></svg>',
+    );
+    const contours = parser.parse(svg);
+    const bb = contours[0].boundingBox;
+    expect(bb.minX).toBeCloseTo(100, 6);
+    expect(bb.maxX).toBeCloseTo(200, 6);
+    expect(bb.minY).toBeCloseTo(-150, 6);
+    expect(bb.maxY).toBeCloseTo(-50, 6);
+  });
+
+  it("respeta preserveAspectRatio meet al centrar un viewBox no uniforme", () => {
+    const svg = wrap(
+      '<svg x="0" y="0" width="200" height="100" viewBox="0 0 10 10" ' +
+        'preserveAspectRatio="xMidYMid meet"><rect width="10" height="10"/></svg>',
+    );
+    const contours = parser.parse(svg);
+    const bb = contours[0].boundingBox;
+    expect(bb.minX).toBeCloseTo(50, 6);
+    expect(bb.maxX).toBeCloseTo(150, 6);
+    expect(bb.minY).toBeCloseTo(-100, 6);
+    expect(bb.maxY).toBeCloseTo(0, 6);
+  });
+
+  it("respeta preserveAspectRatio none y escala cada eje por separado", () => {
+    const svg = wrap(
+      '<svg x="0" y="0" width="200" height="100" viewBox="0 0 10 10" ' +
+        'preserveAspectRatio="none"><rect width="10" height="10"/></svg>',
+    );
+    const contours = parser.parse(svg);
+    const bb = contours[0].boundingBox;
+    expect(bb.minX).toBeCloseTo(0, 6);
+    expect(bb.maxX).toBeCloseTo(200, 6);
+    expect(bb.minY).toBeCloseTo(-100, 6);
+    expect(bb.maxY).toBeCloseTo(0, 6);
+  });
+
+  it("desplaza el contenido de un <svg> anidado sin viewBox por su x/y", () => {
+    const svg = wrap(
+      '<svg x="100" y="50" width="50" height="50"><rect width="10" height="10"/></svg>',
+    );
+    const contours = parser.parse(svg);
+    const bb = contours[0].boundingBox;
+    expect(bb.minX).toBeCloseTo(100, 6);
+    expect(bb.maxX).toBeCloseTo(110, 6);
+    expect(bb.minY).toBeCloseTo(-60, 6);
+    expect(bb.maxY).toBeCloseTo(-50, 6);
+  });
+
   it("lanza error con SVG inválido", () => {
     expect(() => parser.parse("<svg><unclosed></svg>")).toThrow();
   });
