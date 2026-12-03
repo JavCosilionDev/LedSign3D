@@ -63,7 +63,8 @@ describe("ExportPanel", () => {
     URL.createObjectURL = vi.fn(() => "blob:fake");
     URL.revokeObjectURL = vi.fn();
     document.body.innerHTML = "";
-    exporter.execute.mockClear();
+    exporter.execute.mockReset();
+    exporter.execute.mockResolvedValue(new Blob(["zip"]));
   });
 
   afterEach(() => {
@@ -94,6 +95,18 @@ describe("ExportPanel", () => {
       .map((r) => r.value)
       .find((el) => el instanceof HTMLAnchorElement) as HTMLAnchorElement;
     expect(anchor.download).toBe("corazon.zip");
+  });
+
+  it("muestra el error si la malla no es exportable", async () => {
+    setReadyState();
+    exporter.execute.mockRejectedValueOnce(
+      new Error("La pieza base/forma-1 no es una malla cerrada válida"),
+    );
+
+    render(<ExportPanel exporter={exporter} />);
+    fireEvent.click(screen.getByRole("button", { name: /exportar zip/i }));
+
+    expect(await screen.findByText(/malla cerrada válida/i)).toBeInTheDocument();
   });
 
   it("deshabilita la exportación si la configuración visible no coincide con la geometría", () => {

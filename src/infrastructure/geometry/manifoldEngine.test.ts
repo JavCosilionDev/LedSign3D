@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { ManifoldEngine } from "./manifoldEngine";
 import { signedArea } from "../../domain/value-objects/GeometryUtils";
+import { isWatertight } from "../../domain/value-objects/MeshValidation";
 import type { OffsetShapeInput } from "../../domain/ports/IOffsetService";
 
 function squareShape(size: number): OffsetShapeInput {
@@ -62,6 +63,7 @@ describe("ManifoldEngine", () => {
     expect(mesh.triangles.length).toBe(mesh.triangleCount * 3);
     const maxIndex = Math.max(...mesh.triangles);
     expect(maxIndex).toBeLessThan(mesh.vertices.length / 3);
+    expect(isWatertight(mesh)).toBe(true);
   });
 
   it("extruye un cuadrado con agujero (resta de volumen)", async () => {
@@ -87,5 +89,12 @@ describe("ManifoldEngine", () => {
 
   it("lanza error con altura <= 0", async () => {
     await expect(engine.extrude(squareShape(10), 0)).rejects.toThrow();
+  });
+
+  it("rechaza un booleano que produce un sólido vacío", async () => {
+    const small = await engine.extrude(squareShape(10), 10);
+    const big = await engine.extrude(squareShape(20), 10);
+
+    await expect(engine.difference(small, big)).rejects.toThrow(/vac[ií]o/i);
   });
 });

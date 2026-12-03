@@ -8,6 +8,7 @@ import { GeometryPipeline } from "../GeometryPipeline";
 import { createPartBuilders } from "./index";
 import { meshBounds, meshZRange } from "../MeshUtils";
 import { computeAssemblyFit } from "../../../domain/value-objects/AssemblyFit";
+import { isWatertight } from "../../../domain/value-objects/MeshValidation";
 
 function circleContour(r: number, holeR?: number): Contour {
   const circle = (radius: number, n = 96): Polygon2D => {
@@ -130,5 +131,12 @@ describe("partBuilders", () => {
     const p2 = await builders["panel-difusor"].build(contour, thick);
     expect(meshBounds(p2).height).toBeCloseTo(6, 3);
     expect(meshBounds(p1).height).toBeCloseTo(3, 3);
+  });
+
+  it("las tres piezas son mallas cerradas", async () => {
+    for (const type of ["base", "tapa", "panel-difusor"] as const) {
+      const part = await builders[type].build(contour, settings);
+      expect(isWatertight(part), type).toBe(true);
+    }
   });
 });

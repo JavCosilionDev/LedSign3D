@@ -4,6 +4,7 @@ import type { Contour } from "../../domain/entities/Contour";
 import { PART_FOLDER } from "../../domain/entities/Part";
 import type { IStlExporter, StlFormat } from "../../domain/ports/IStlExporter";
 import type { IZipExporter, ZipFile } from "../../domain/ports/IZipExporter";
+import { assertWatertight } from "../../domain/value-objects/MeshValidation";
 
 export interface ExportStlZipDeps {
   readonly stl: IStlExporter;
@@ -34,11 +35,14 @@ export class ExportStlZip {
       const baseName = nameByContour.get(assembly.contourId) ?? assembly.contourId;
       for (const part of assemblyParts(assembly)) {
         if (!part.mesh) continue;
+        const path = `${PART_FOLDER[part.type]}/${baseName}`;
+        // Un STL abierto o vacío no es imprimible: bloquear antes de crear el ZIP.
+        assertWatertight(part.mesh, path);
         const stl = this.deps.stl.exportMesh(part.mesh, {
           format: options.format,
           name: `${baseName}_${part.type}`,
         });
-        files.push({ path: `${PART_FOLDER[part.type]}/${baseName}.stl`, data: stl });
+        files.push({ path: `${path}.stl`, data: stl });
       }
     }
 

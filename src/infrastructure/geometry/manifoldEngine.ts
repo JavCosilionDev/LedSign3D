@@ -13,6 +13,7 @@ import wasmUrl from "manifold-3d/manifold.wasm?url";
 import type { IGeometryEngine, Mesh3D, FillRule } from "../../domain/ports/IGeometryEngine";
 import type { OffsetShapeInput } from "../../domain/ports/IOffsetService";
 import type { Polygon2D } from "../../domain/value-objects/Polygon2D";
+import { validateMeshBasics } from "../../domain/value-objects/MeshValidation";
 
 const IS_NODE = typeof process !== "undefined" && Boolean(process.versions?.node);
 
@@ -54,10 +55,11 @@ export class ManifoldEngine implements IGeometryEngine {
 
     const m = await ManifoldEngine.init();
     const crossSection = m.CrossSection.ofPolygons(simple, fillRule);
-    const solid = m.Manifold.extrude(crossSection, height);
-    const mesh3d = this.finalize(solid);
-    crossSection.delete();
-    return mesh3d;
+    try {
+      return this.finalize(m.Manifold.extrude(crossSection, height));
+    } finally {
+      crossSection.delete();
+    }
   }
 
   async extrude(
@@ -69,25 +71,28 @@ export class ManifoldEngine implements IGeometryEngine {
   }
 
   async union(a: Mesh3D, b: Mesh3D): Promise<Mesh3D> {
-    const m = await ManifoldEngine.init();
-    const ma = this.meshToManifold(m, a);
-    const mb = this.meshToManifold(m, b);
-    const result = ma.add(mb);
-    const mesh3d = this.finalize(result);
-    ma.delete();
-    mb.delete();
-    return mesh3d;
+    return this.boolean(a, b, (ma, mb) => ma.add(mb));
   }
 
   async difference(a: Mesh3D, b: Mesh3D): Promise<Mesh3D> {
+    return this.boolean(a, b, (ma, mb) => ma.subtract(mb));
+  }
+
+  private async boolean(
+    a: Mesh3D,
+    b: Mesh3D,
+    operation: (ma: ManifoldType, mb: ManifoldType) => ManifoldType,
+  ): Promise<Mesh3D> {
     const m = await ManifoldEngine.init();
     const ma = this.meshToManifold(m, a);
-    const mb = this.meshToManifold(m, b);
-    const result = ma.subtract(mb);
-    const mesh3d = this.finalize(result);
-    ma.delete();
-    mb.delete();
-    return mesh3d;
+    let mb: ManifoldType | null = null;
+    try {
+      mb = this.meshToManifold(m, b);
+      return this.finalize(operation(ma, mb));
+    } finally {
+      ma.delete();
+      mb?.delete();
+    }
   }
 
   private meshToManifold(m: ManifoldToplevel, mesh3d: Mesh3D): ManifoldType {
@@ -101,22 +106,40 @@ export class ManifoldEngine implements IGeometryEngine {
 
   /** Extrae posiciones/índices/volumen de un sólido y libera su memoria WASM. */
   private finalize(solid: ManifoldType): Mesh3D {
-    const mesh = solid.getMesh();
-    const numProp = mesh.numProp;
-    const positions = new Float32Array(mesh.numVert * 3);
-    for (let v = 0; v < mesh.numVert; v++) {
-      positions[v * 3] = mesh.vertProperties[v * numProp];
-      positions[v * 3 + 1] = mesh.vertProperties[v * numProp + 1];
-      positions[v * 3 + 2] = mesh.vertProperties[v * numProp + 2];
+    try {
+      const status = solid.status();
+      if (status !== "NoError") {
+        throw new Error(`El motor de geometría falló: ${status}`);
+      }
+      if (solid.isEmpty()) {
+        throw new Error("El motor de geometría produjo un sólido vacío");
+      }
+
+      const mesh = solid.getMesh();
+      const numProp = mesh.numProp;
+      const positions = new Float32Array(mesh.numVert * 3);
+      for (let v = 0; v < mesh.numVert; v++) {
+        positions[v * 3] = mesh.vertProperties[v * numProp];
+        positions[v * 3 + 1] = mesh.vertProperties[v * numProp + 1];
+        positions[v * 3 + 2] = mesh.vertProperties[v * numProp + 2];
+      }
+      const result: Mesh3D = {
+        vertices: positions,
+        triangles: mesh.triVerts.slice(),
+        volume: solid.volume(),
+        triangleCount: mesh.numTri,
+      };
+
+      const validation = validateMeshBasics(result);
+      if (!validation.valid) {
+        throw new Error(
+          `El motor de geometría produjo una malla inválida: ${validation.issues.join("; ")}`,
+        );
+      }
+      return result;
+    } finally {
+      solid.delete();
     }
-    const volume = solid.volume();
-    solid.delete();
-    return {
-      vertices: positions,
-      triangles: mesh.triVerts.slice(),
-      volume,
-      triangleCount: mesh.numTri,
-    };
   }
 }
 

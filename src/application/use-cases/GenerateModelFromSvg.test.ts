@@ -8,6 +8,7 @@ import { CavalierContoursOffsetService } from "../../infrastructure/geometry/cav
 import { GeometryPipeline } from "../../infrastructure/geometry/GeometryPipeline";
 import { GeometryBuilderService } from "../../infrastructure/geometry/GeometryBuilderService";
 import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
+import { isWatertight } from "../../domain/value-objects/MeshValidation";
 import type { Part } from "../../domain/entities/Part";
 
 describe("GenerateModelFromSvg (integración SVG → ensamblajes)", () => {
@@ -39,6 +40,7 @@ describe("GenerateModelFromSvg (integración SVG → ensamblajes)", () => {
     for (const part of [assembly.base, assembly.tapa, assembly.panelDifusor] as Part[]) {
       expect(part.mesh!.volume).toBeGreaterThan(0);
       expect(part.mesh!.triangleCount).toBeGreaterThan(0);
+      expect(isWatertight(part.mesh!)).toBe(true);
       expect(part.metadata!.volume).toBe(part.mesh!.volume);
     }
   });
@@ -83,6 +85,7 @@ describe("GenerateModelFromSvg (integración SVG → ensamblajes)", () => {
       for (const part of [assembly.base, assembly.tapa, assembly.panelDifusor] as Part[]) {
         expect(part.mesh!.volume).toBeGreaterThan(0);
         expect(part.mesh!.triangleCount).toBeGreaterThan(0);
+        expect(isWatertight(part.mesh!)).toBe(true);
       }
     }
   });
