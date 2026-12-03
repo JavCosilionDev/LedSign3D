@@ -31,7 +31,9 @@ tres piezas con encastres tipo "click":
   Modos **Ensamblado** (encaje real: tapa apoyada en el suelo y panel al ras) y
   **Explosionado** (inspección de las tres piezas).
 - Generación de geometría en un **Web Worker** (no bloquea la UI), con Manifold
-  (WASM) para extrusión/booleanos y cavalier-contours para offset 2D.
+  (WASM) para extrusión/booleanos y cavalier-contours para offset 2D. Coalescing
+  de solicitudes, timeout con mensaje claro y caché de piezas por contorno y
+  configuración.
 - Exportación **STL** (binario o ASCII) por pieza, organizada en un ZIP con
   subcarpetas `base/`, `tapa/` y `panel-difusor/`.
 - 100% cliente-side: sin servidor, sin envío de datos.
@@ -63,11 +65,21 @@ npm test             # tests unitarios e integración (Vitest)
 npm run test:watch   # modo watch
 npm run test:coverage # cobertura (umbrales: >=80 % stmts/lines, >=75 % branches)
 npm run test:e2e     # tests end-to-end (Playwright; construye y sirve la app)
-npm run typecheck    # TypeScript estricto
-npm run lint         # ESLint (flat config) + Prettier
+npm run typecheck    # TypeScript estricto (app + configs de Node)
+npm run lint         # ESLint (flat config)
+npm run format:check # comprueba el formato con Prettier
 npm run build        # build de producción
+npm run check:bundle # presupuesto de bundle gzip (requiere build)
 npm run preview      # sirve el build local
 ```
+
+Benchmark manual de generación (1, 10 y 100 contornos):
+
+```powershell
+$env:RUN_BENCHMARK="1"; npx vitest run src/infrastructure/geometry/benchmark.test.ts
+```
+
+En bash: `RUN_BENCHMARK=1 npx vitest run src/infrastructure/geometry/benchmark.test.ts`.
 
 > Los tests e2e requieren Chromium de Playwright:
 > `npx playwright install chromium`.

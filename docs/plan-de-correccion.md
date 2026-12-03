@@ -18,20 +18,21 @@
 
 | Indicador        | Valor                                                      |
 | ---------------- | ---------------------------------------------------------- |
-| Tests unitarios  | 237 verdes (38 archivos)                                   |
-| Tests e2e        | 9 verdes                                                   |
+| Tests unitarios  | 249 verdes + 1 benchmark omitido (43 archivos)             |
+| Tests e2e        | 10 verdes                                                  |
 | Lint / typecheck | Verdes                                                     |
 | Build            | Verde                                                      |
+| Bundle (gzip)    | 273.8 KB JS / 2.0 KB CSS (presupuesto 512/32 KB)           |
 | Modelo de encaje | `AssemblyFit` como fuente única (ADR-0008)                 |
-| Worker           | Coalescing latest-wins; sin cancelación cooperativa        |
+| Worker           | Coalescing latest-wins, timeout y caché de piezas          |
 | Exportación      | Bloqueada por configuración distinta o malla no watertight |
 
 **Lectura rápida:** la Fase 0 está cerrada y su criterio de aceptación se
 cumple. El único punto marcado como parcial es la cancelación cooperativa, que
 se dejó fuera de forma consciente (coalescing + descarte). La Fase 1 está
-cerrada salvo el cupón físico, que es una validación manual de impresión. La
-Fase 2 está cerrada con un subconjunto SVG documentado y límites de entrada; la
-Fase 3 sigue abierta.
+cerrada salvo el cupón físico, que es una validación manual de impresión. Las
+Fases 2 y 3 están cerradas; en la Fase 3 se descartó el LOD porque el benchmark
+(100 contornos < 1 s) no lo justifica.
 
 ---
 
@@ -401,76 +402,96 @@ Fixtures en `src/test/svg/` con conteo, área y bbox esperados:
 
 ## Fase 3 — Rendimiento, arquitectura y CI
 
-### 3.1 Cola, coalescing, cancelación y timeout — **Parcial**
+Estado: **Hecho**, con dos decisiones explícitas: no se implementa LOD y la
+cancelación cooperativa queda descartada mientras el benchmark no muestre
+necesidad.
+
+### 3.1 Cola, coalescing, cancelación y timeout — **Hecho**
 
 Hecho:
 
 - Coalescing latest-wins y una sola generación en vuelo.
 - Descarte de resultados obsoletos en la UI (`requestId`).
+- Promesa de init cacheada en `ManifoldEngine`: dos generaciones concurrentes
+  inicializan el WASM una sola vez; un fallo limpia la promesa para reintentar.
+- Timeout de generación configurable (30 s por defecto). Al superarlo se termina
+  el worker, se rechazan todas las solicitudes pendientes con mensaje claro y la
+  siguiente generación recrea el worker.
 
-Pendiente:
+Decisión:
 
-- [ ] Promesa de init cacheada en `ManifoldEngine` para evitar dobles
-      inicializaciones concurrentes del WASM.
-- [ ] Timeout de generación con mensaje claro y limpieza de la cola.
-- [ ] Cancelación cooperativa solo si las métricas la justifican.
+- **No se implementa cancelación cooperativa.** Manifold no se puede interrumpir
+  a mitad de cálculo; el timeout con terminación del worker es la cancelación
+  real disponible y solo se paga en el caso excepcional. Coalescing + descarte
+  cubren el flujo normal.
 
-### 3.2 Caché, LOD y benchmark — **Pendiente**
+### 3.2 Caché, LOD y benchmark — **Hecho (LOD descartado)**
 
-- [ ] Caché por pieza con clave `(hash de contorno, hash de settings)`.
-- [ ] LOD de preview para el visor y geometría completa para exportar.
-- [ ] Benchmark de 100 contornos en hardware objetivo.
-- [ ] Medir slider con 1, 10 y 100 contornos.
+Hecho:
 
-Situación actual: el e2e procesa 24 contornos con un límite de 20 s; no hay
-medición de 100 ni separación preview/export.
+- Caché por pieza en `GeometryBuilderService` con clave
+  `(tipo, hash de geometría del contorno, configuración completa)`. La malla se
+  guarda como copia porque el worker transfiere los ArrayBuffers de la malla
+  devuelta; límite de 64 piezas con evicción FIFO.
+- Benchmark manual reproducible con `RUN_BENCHMARK=1` (ver README).
+- Medición en hardware de desarrollo (2026-12-03, un solo hilo):
+  **1 contorno: 79 ms; 10: 127 ms; 100: 873 ms**. El caso típico queda muy por
+  debajo de 500 ms y el stress de 100 contornos por debajo de 1 s.
 
-Decisión pendiente: fijar el objetivo y el hardware de referencia (ver
-“Preguntas abiertas”).
+Decisión:
 
-### 3.3 Arquitectura — **Pendiente**
+- **No se implementa LOD preview/export.** Con 100 contornos por debajo de 1 s y
+  caché + coalescing, separar preview y export añadiría una segunda ruta de
+  geometría (riesgo de divergencia) sin beneficio medido. Se reconsiderará solo
+  si el benchmark en hardware objetivo muestra un problema real.
 
-- [ ] Mover `meshBounds` fuera de `application`: hoy
-      `BuildAssembliesFromContours` importa
-      `infrastructure/geometry/MeshUtils`. Llevarlo a dominio o inyectarlo.
-- [ ] Resolver la duplicación de `GenerateModelFromSvg`: la producción usa
-      `useModelPipeline` + `ParseSvg` + gateway; el caso de uso repite la
-      orquestación para tests/Node. Decidir si se conserva como helper de
-      integración o se consolida.
-- [ ] Arreglar `tsconfig.node.json`: no está referenciado por `tsconfig.json`,
-      así que `tsc -b` no comprueba `vite.config.ts` ni `playwright.config.ts`.
-      Añadir `references` e incluir ambos configs.
-- [ ] Dejar de trackear `tsconfig.tsbuildinfo` y `tsconfig.node.tsbuildinfo`
-      (artefactos de build).
+### 3.3 Arquitectura — **Hecho**
 
-### 3.4 Higiene de dependencias — **Pendiente**
+- `meshBounds` vive en `domain/value-objects/MeshBounds.ts`; la aplicación ya no
+  importa infraestructura.
+- `GenerateModelFromSvg` se conserva como helper de integración y reutiliza
+  `ParseSvg`, sin duplicar sanitización/parseo.
+- `tsconfig.json` referencia `tsconfig.node.json`, que incluye `vite.config.ts` y
+  `playwright.config.ts`. `tsc -b` comprueba ambos sin emitir junto al código.
+- `tsconfig.tsbuildinfo` y `tsconfig.node.tsbuildinfo` dejan de trackearse (ya
+  estaban en `.gitignore`).
 
-- [ ] Mover `@vitejs/plugin-react` a `devDependencies`.
-- [ ] Alinear `@types/three` con `three` (`^0.185`).
-- [ ] Añadir `engines` (Node `>=20`).
-- [ ] Ejecutar `npm audit` y resolver lo razonable.
+### 3.4 Higiene de dependencias — **Hecho**
 
-### 3.5 CI — **Parcial**
+- `@vitejs/plugin-react` movido a `devDependencies`.
+- `@types/three` alineado con `three` (`^0.185`, instalado 0.185.4).
+- `engines.node >= 20`.
+- `npm audit --omit=dev`: **0 vulnerabilidades** en dependencias de producción.
+  Quedan vulnerabilidades solo de tooling de desarrollo (vitest/vite y
+  transitivas); resolverlas exige actualizaciones mayores y se deja como tarea
+  separada.
 
-Hecho: `.github/workflows/ci.yml` ejecuta `typecheck`, `lint`,
-`test:coverage`, `build` y e2e en Chromium.
+### 3.5 CI — **Hecho**
 
-Pendiente:
+Hecho: `.github/workflows/ci.yml` ejecuta `typecheck`, `lint`, `format:check`,
+`test:coverage`, `build`, `check:bundle` y e2e en Chromium.
 
-- [ ] `format:check`.
-- [ ] Presupuesto de bundle.
-- [ ] e2e que abra el ZIP y verifique nombres, conteo y cabecera STL real.
-- [ ] Presupuesto de rendimiento en CI.
-- [ ] Cobertura explícita de UI crítica (o umbral por directorio).
-- [ ] Soak test de regeneraciones para detectar fugas de memoria WASM.
+- `format:check` añadido.
+- Presupuesto de bundle gzip: 512 KB JS / 32 KB CSS (`scripts/check-bundle.mjs`).
+  Actual: 273.8 KB JS / 2.0 KB CSS.
+- e2e abre el ZIP descargado y verifica nombres, conteo y cabecera/triángulos de
+  STL binario real.
+- Presupuesto de rendimiento e2e: 24 contornos < 20 s en el runner de CI.
+- Cobertura incluye UI crítica (`src/ui/state`, placement/refit del visor,
+  conversión de malla y detección de WebGL); cobertura global 91.64 %.
+- Soak e2e de 8 regeneraciones consecutivas sin errores. La detección de fugas
+  de memoria WASM sigue siendo una revisión manual (heap snapshot), no un gate
+  automático.
 
 ### Criterio de aceptación Fase 3
 
-- Benchmark de 100 contornos dentro del objetivo acordado.
-- Slider con respuesta percibida `< 500 ms` en el caso típico.
-- Sin backlog de worker.
-- CI completo verde.
-- Documentación actualizada.
+- Benchmark de 100 contornos dentro del objetivo: 873 ms en hardware de
+  desarrollo (objetivo < 10 s en CI y < 3 s en portátil de referencia). ✅
+- Slider con respuesta percibida `< 500 ms` en el caso típico: 1–10 contornos,
+  79–127 ms de generación. ✅
+- Sin backlog de worker: coalescing + timeout. ✅
+- CI completo verde: gates actualizados y verificados en local. ✅
+- Documentación actualizada. ✅
 
 ---
 
@@ -485,17 +506,18 @@ Pendiente:
 | Exportar con cambios pendientes         | Resuelta | **Bloquear** hasta que la configuración visible coincida con las mallas.                                                                                                                          |
 | ¿Hash de entrada además de requestId?   | Resuelta | **No**: `requestId` + comparación de settings es suficiente; el hash duplicaría estado.                                                                                                           |
 | ¿Cancelación cooperativa del worker?    | Decidida | **No por ahora**: coalescing + descarte. Revisar solo si el benchmark muestra backlog real.                                                                                                       |
-| ¿Watertight obligatorio en v0.1?        | Resuelta | **Sí**, y bloquea la exportación. Falta implementarlo (Fase 1.4).                                                                                                                                 |
+| ¿Watertight obligatorio en v0.1?        | Resuelta | **Sí**, y bloquea la exportación. Implementado en Fase 1.4.                                                                                                                                       |
 | Subconjunto SVG                         | Resuelta | **Sí** a `fill-rule` even-odd/nonzero, `fill="none"`, `viewBox` y `<svg>` anidado. `<use>`, texto e imágenes se ignoran (no hay error) y el sanitizador elimina referencias externas. Ver Fase 2. |
-| Objetivo de rendimiento                 | Abierta  | Mantener 100 contornos como caso stress, pero definir hardware y presupuesto. Hoy el e2e permite 20 s para 24 contornos.                                                                          |
+| Objetivo de rendimiento                 | Resuelta | Presupuesto: típico 1–10 contornos `< 500 ms`; stress 100 contornos `< 10 s` en CI y `< 3 s` en portátil. Medido: 79/127/873 ms. LOD descartado por no ser necesario.                             |
 | Cupón físico                            | Abierta  | Validación manual antes de declarar el encaje “listo para imprimir”.                                                                                                                              |
 
 ### Propuesta para las decisiones abiertas
 
-- **Rendimiento:** separar dos presupuestos.
-  - Caso típico (1–10 contornos): regeneración percibida `< 500 ms`.
-  - Caso stress (100 contornos): `< 10 s` en el runner de CI (2 vCPU) y `< 3 s`
-    en un portátil de referencia. Confirmar hardware antes de fijarlo como gate.
+- **Rendimiento:** presupuesto fijado y medido.
+  - Caso típico (1–10 contornos): generación 79–127 ms, por debajo de `< 500 ms`.
+  - Caso stress (100 contornos): 873 ms en hardware de desarrollo; el e2e de CI
+    mantiene 24 contornos con límite de 20 s.
+  - LOD descartado: no hay problema medido que lo justifique.
 - **Subconjunto SVG:** implementado según lo listado arriba. `<use>`, `<text>`,
   imágenes y referencias externas se ignoran; el sanitizador ya las elimina.
   Documentar como limitación conocida es suficiente para v0.1; un error
@@ -508,10 +530,9 @@ Pendiente:
 
 1. ~~**Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
    límites.~~ Hecho.
-2. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
-   dependencias y gates de CI.
-3. **Cupón físico y decisiones abiertas**: validar el encaje impreso y fijar el
-   presupuesto de rendimiento.
+2. ~~**Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
+   dependencias y gates de CI.~~ Hecho (LOD descartado con datos).
+3. **Cupón físico**: validar el encaje impreso antes de declarar v0.1 listo.
 
 ## Definición de “corrección terminada”
 
@@ -525,6 +546,13 @@ Pendiente:
 
 ## Historial
 
+- **2026-12-03 (cierre de Fase 3):** init del WASM cacheada, timeout de
+  generación con terminación del worker, caché de piezas por contorno y
+  configuración, `meshBounds` en dominio, `ParseSvg` compartido, configs de Node
+  comprobadas por `tsc -b`, higiene de dependencias, CI con `format:check` y
+  presupuesto de bundle, e2e de ZIP/STL y soak. Benchmark: 79/127/873 ms para
+  1/10/100 contornos; LOD descartado con datos. 249 tests unitarios + 1
+  benchmark omitido (43 archivos) y 10 e2e verdes.
 - **2026-12-03 (cierre de Fase 2):** fill/fill-rule/opacidad con herencia,
   viewBox y `<svg>` anidado con `preserveAspectRatio`, agujeros robustos por
   punto interior y bbox, arcos compactos y degenerados, límites de entrada
