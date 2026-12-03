@@ -20,6 +20,25 @@ test.describe("LEDSign3D e2e", () => {
     await expect(page.getByRole("button", { name: /exportar zip/i })).toBeDisabled();
   });
 
+  test("no realiza peticiones a recursos externos", async ({ page }) => {
+    const externalRequests: string[] = [];
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+          externalRequests.push(url.href);
+          return route.abort();
+        }
+      }
+      return route.continue();
+    });
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "LEDSign3D" })).toBeVisible();
+
+    expect(externalRequests).toEqual([]);
+  });
+
   test("carga un SVG y muestra el ensamblaje 3D", async ({ page }) => {
     await page.goto("/");
     await loadSvg(page, "corazon.svg", HEART_SVG);
