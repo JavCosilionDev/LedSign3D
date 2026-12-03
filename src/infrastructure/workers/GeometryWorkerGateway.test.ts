@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { GeometryWorkerGateway } from "./GeometryWorkerGateway";
 import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 import type { Contour } from "../../domain/entities/Contour";
@@ -142,5 +142,52 @@ describe("GeometryWorkerGateway", () => {
     respond(worker, { id: 2, type: "result", assemblies: [{ contourId: "c1" }] });
     await expect(second).resolves.toEqual([{ contourId: "c1" }]);
     expect(worker.posted).toHaveLength(2);
+  });
+
+  describe("timeout", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("rechaza y limpia la cola si una generación excede el límite", async () => {
+      const timed = new GeometryWorkerGateway(() => worker as unknown as Worker, 50);
+      const inFlight = timed.generateAssemblies([contour], ProjectSettings.create());
+      const queued = timed.generateAssemblies([contour], ProjectSettings.create());
+
+      vi.advanceTimersByTime(50);
+
+      await expect(inFlight).rejects.toThrow(/límite de 50 ms/i);
+      await expect(queued).rejects.toThrow(/límite de 50 ms/i);
+      expect(worker.terminated).toBe(true);
+      expect(worker.posted).toHaveLength(1);
+    });
+
+    it("cancela el temporizador cuando llega el resultado", async () => {
+      const timed = new GeometryWorkerGateway(() => worker as unknown as Worker, 50);
+      const promise = timed.generateAssemblies([contour], ProjectSettings.create());
+
+      respond(worker, { id: 1, type: "result", assemblies: [{ contourId: "c1" }] });
+      await expect(promise).resolves.toEqual([{ contourId: "c1" }]);
+
+      vi.advanceTimersByTime(100);
+      expect(worker.terminated).toBe(false);
+    });
+
+    it("vuelve a aceptar generaciones tras un timeout", async () => {
+      const timed = new GeometryWorkerGateway(() => worker as unknown as Worker, 50);
+      const first = timed.generateAssemblies([contour], ProjectSettings.create());
+      vi.advanceTimersByTime(50);
+      await expect(first).rejects.toThrow(/límite/i);
+
+      const second = timed.generateAssemblies([contour], ProjectSettings.create());
+      respond(worker, { id: 2, type: "result", assemblies: [{ contourId: "c2" }] });
+
+      await expect(second).resolves.toEqual([{ contourId: "c2" }]);
+      expect(worker.posted).toHaveLength(2);
+    });
   });
 });

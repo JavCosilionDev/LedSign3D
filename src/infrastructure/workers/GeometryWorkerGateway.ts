@@ -10,6 +10,9 @@ interface PendingGeneration {
   readonly reject: (err: Error) => void;
 }
 
+/** Tiempo máximo de una generación antes de descartar el worker y limpiar la cola. */
+export const DEFAULT_GENERATION_TIMEOUT_MS = 30_000;
+
 /**
  * Implementación de IGeometryGateway mediante un Web Worker de módulo.
  *
@@ -20,6 +23,11 @@ interface PendingGeneration {
  * mientras tanto no se envían al worker; se conserva únicamente la última y las
  * anteriores se rechazan. Así, mover un slider no acumula trabajos obsoletos ni
  * retrasa la configuración más reciente.
+ *
+ * Timeout: si una generación excede el límite, se termina el worker y se
+ * rechazan todas las solicitudes pendientes con un mensaje claro. No es posible
+ * interrumpir Manifold a mitad de cálculo; terminar el worker es la única
+ * cancelación real disponible y deja el sistema en un estado limpio.
  *
  * El worker se crea de forma DIFERIDA (en la primera generación) y `dispose()`
  * lo libera y lo deja en `null`. Así, el doble montaje de React StrictMode en
@@ -33,8 +41,12 @@ export class GeometryWorkerGateway implements IGeometryGateway {
   private readonly pending = new Map<number, PendingGeneration>();
   private inFlightId: number | null = null;
   private queuedId: number | null = null;
+  private timeout: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly createWorker: () => Worker = defaultWorkerFactory) {}
+  constructor(
+    private readonly createWorker: () => Worker = defaultWorkerFactory,
+    private readonly timeoutMs: number = DEFAULT_GENERATION_TIMEOUT_MS,
+  ) {}
 
   generateAssemblies(contours: readonly Contour[], settings: ProjectSettings): Promise<Assembly[]> {
     this.ensureWorker();
@@ -64,6 +76,7 @@ export class GeometryWorkerGateway implements IGeometryGateway {
   }
 
   dispose(): void {
+    this.clearTimeout();
     this.worker?.terminate();
     this.worker = null;
     this.inFlightId = null;
@@ -76,6 +89,28 @@ export class GeometryWorkerGateway implements IGeometryGateway {
     if (!entry || !this.worker) return;
     this.inFlightId = id;
     this.worker.postMessage(entry.request);
+    this.startTimeout();
+  }
+
+  private startTimeout(): void {
+    this.clearTimeout();
+    this.timeout = setTimeout(() => this.onTimeout(), this.timeoutMs);
+  }
+
+  private clearTimeout(): void {
+    if (this.timeout === null) return;
+    globalThis.clearTimeout(this.timeout);
+    this.timeout = null;
+  }
+
+  private onTimeout(): void {
+    this.timeout = null;
+    const message = `La generación de geometría superó el límite de ${this.timeoutMs} ms`;
+    this.worker?.terminate();
+    this.worker = null;
+    this.inFlightId = null;
+    this.queuedId = null;
+    this.rejectAll(new Error(message));
   }
 
   /** Envía la solicitud en cola cuando el worker queda libre. */
@@ -94,6 +129,7 @@ export class GeometryWorkerGateway implements IGeometryGateway {
       const msg = event.data;
       const entry = this.pending.get(msg.id);
       if (!entry) return;
+      this.clearTimeout();
       this.pending.delete(msg.id);
       if (this.inFlightId === msg.id) this.inFlightId = null;
       if (msg.type === "result") {
@@ -104,6 +140,7 @@ export class GeometryWorkerGateway implements IGeometryGateway {
       this.pump();
     };
     worker.onerror = (event) => {
+      this.clearTimeout();
       this.inFlightId = null;
       this.queuedId = null;
       this.rejectAll(new Error(event.message || "Error en el worker de geometría"));
