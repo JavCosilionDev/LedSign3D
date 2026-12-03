@@ -75,6 +75,25 @@ describe("curveSampler", () => {
     expect(maxY).toBeCloseTo(r, 0);
   });
 
+  it("trata radios cero como una línea recta", () => {
+    const pts = sampleArc({ x: 0, y: 0 }, { x: 10, y: 0 }, 0, 5, 0, false, true, 0.1);
+    expect(pts).toEqual([
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+    ]);
+  });
+
+  it("omite un arco cuyo inicio y fin coinciden", () => {
+    const p = { x: 3, y: 4 };
+    expect(sampleArc(p, { ...p }, 10, 10, 0, false, true, 0.1)).toEqual([p]);
+  });
+
+  it("rechaza una tolerancia no positiva", () => {
+    expect(() => sampleArc({ x: 0, y: 0 }, { x: 10, y: 0 }, 5, 5, 0, false, true, 0)).toThrow(
+      /tolerancia/i,
+    );
+  });
+
   it("los segmentos no exceden la longitud esperada por tolerancia", () => {
     const r = 50;
     const pts = sampleArc({ x: r, y: 0 }, { x: 0, y: r }, r, r, 0, false, true, 0.1);

@@ -55,6 +55,35 @@ describe("flattenPathData", () => {
     expect(Math.abs(signedArea(polys[1]))).toBeCloseTo(25, 6);
   });
 
+  it("parsea flags de arco compactas (large=0, sweep=1)", () => {
+    // Tras la rotación, "010" son los dos flags y la coordenada x=0.
+    const polys = flattenPathData("M 50 0 A 50 50 0 010 50", 0.1);
+    expect(polys).toHaveLength(1);
+    const pts = polys[0].points;
+    expect(pts[0]).toEqual({ x: 50, y: 0 });
+    expect(pts).toContainEqual({ x: 0, y: 50 });
+    expect(pts.length).toBeGreaterThan(3);
+    for (const p of pts) {
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+      expect(Math.abs(Math.hypot(p.x, p.y) - 50)).toBeLessThanOrEqual(0.11);
+    }
+  });
+
+  it("trata un arco con radio cero como una línea recta", () => {
+    const polys = flattenPathData("M 0 0 A 0 10 0 0 1 10 0", 0.1);
+    expect(polys).toHaveLength(1);
+    expect(polys[0].points.slice(0, 2)).toEqual([
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+    ]);
+    expect(polys[0].points).toHaveLength(3); // cierre del subcamino
+  });
+
+  it("rechaza una tolerancia no positiva", () => {
+    expect(() => flattenPathData("M 0 0 L 10 0 L 10 10 Z", 0)).toThrow(/tolerancia/i);
+  });
+
   it("lanza error con un comando no soportado", () => {
     expect(() => flattenPathData("M 0 0 X 5 5", 0.1)).toThrow();
   });

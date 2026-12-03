@@ -107,11 +107,26 @@ export function sampleArc(
   sweepFlag: boolean,
   tolerance: number = DEFAULT_TOLERANCE,
 ): Point2D[] {
+  if (!Number.isFinite(tolerance) || tolerance <= 0) {
+    throw new Error("La tolerancia de muestreo debe ser mayor que 0");
+  }
+
   const out: Point2D[] = [start];
+
+  // 0) Arco degenerado: inicio y fin coinciden (SVG F.6.2).
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 1e-12) {
+    return out;
+  }
 
   // 1) Tomar valores absolutos (F.6.6.1)
   rx = Math.abs(rx);
   ry = Math.abs(ry);
+
+  // Radio cero (o inválido) => línea recta (F.6.6.1).
+  if (!Number.isFinite(rx) || !Number.isFinite(ry) || rx === 0 || ry === 0) {
+    out.push({ x: end.x, y: end.y });
+    return out;
+  }
 
   // 2) Ecuación 5.1: calcular (x1', y1')
   const phi = (xAxisRotationDeg * Math.PI) / 180;

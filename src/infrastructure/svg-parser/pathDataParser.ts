@@ -3,19 +3,17 @@ import type { Polygon2D } from "../../domain/value-objects/Polygon2D";
 import { sampleCubicBezier, sampleQuadraticBezier, sampleArc } from "../geometry/curveSampler";
 
 /**
- * Parser mínimo del atributo `d` de SVG a polilíneas cerradas (contornos).
+ * Parser del atributo `d` de SVG a polilíneas cerradas (contornos).
  * Soporta M/L/H/V/C/S/Q/T/A/Z (absolutos y relativos) con repetición
- * implícita de argumentos, y aplica tolerancia de muestreo a las curvas.
- *
- * En Fase 2 se integrará con el parseo del SVG completo (transformaciones,
- * fill-rule, grupos) y la sanitización.
+ * implícita de argumentos, flags de arco compactas y tolerancia de muestreo.
  */
 
-type Token = { kind: "cmd"; value: string } | { kind: "num"; value: number };
-
 export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
-  const tokens = tokenize(d);
-  let i = 0;
+  if (!Number.isFinite(tolerance) || tolerance <= 0) {
+    throw new Error("La tolerancia de muestreo debe ser mayor que 0");
+  }
+
+  const scanner = new PathScanner(d);
   const polygons: Polygon2D[] = [];
 
   let currentPoly: Point2D[] | null = null;
@@ -23,17 +21,6 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
   let subpathStart: Point2D = { x: 0, y: 0 };
   let lastCmd = "";
   let lastCtrl: Point2D | null = null;
-
-  const peek = (): Token | undefined => tokens[i];
-  const readNum = (): number => {
-    const t = tokens[i];
-    if (!t || t.kind !== "num") {
-      throw new Error("Faltan argumentos numéricos en el atributo d");
-    }
-    i++;
-    return t.value;
-  };
-  const readCoordPair = (): Point2D => ({ x: readNum(), y: readNum() });
 
   const target = (p: Point2D, rel: boolean): Point2D =>
     rel ? { x: p.x + current.x, y: p.y + current.y } : p;
@@ -59,6 +46,9 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
     current = p;
   };
 
+  const readPair = (rel: boolean): Point2D =>
+    target({ x: scanner.readNumber(), y: scanner.readNumber() }, rel);
+
   const emitCubic = (c1: Point2D, c2: Point2D, c3: Point2D): void => {
     const pts = sampleCubicBezier(current, c1, c2, c3, tolerance);
     if (currentPoly) currentPoly.push(...pts.slice(1));
@@ -73,14 +63,10 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
     lastCtrl = c1;
   };
 
-  while (i < tokens.length) {
-    const tok = tokens[i];
-    if (tok.kind !== "cmd") {
-      throw new Error("Se esperaba un comando de path");
-    }
-    i++;
-    const cmd = tok.value.toUpperCase();
-    const rel = tok.value !== cmd;
+  while (!scanner.atEnd()) {
+    const command = scanner.readCommand();
+    const cmd = command.toUpperCase();
+    const rel = command !== cmd;
 
     switch (cmd) {
       case "Z": {
@@ -92,89 +78,89 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
       }
       case "M": {
         closePolygon();
-        const p0 = target(readCoordPair(), rel);
+        const p0 = readPair(rel);
         currentPoly = [{ x: p0.x, y: p0.y }];
         subpathStart = { x: p0.x, y: p0.y };
         current = { x: p0.x, y: p0.y };
         lastCtrl = null;
-        lastCmd = "M";
-        while (peek()?.kind === "num") {
-          pushPoint(target(readCoordPair(), rel));
+        let hasImplicitLine = false;
+        while (scanner.hasNumber()) {
+          pushPoint(readPair(rel));
+          hasImplicitLine = true;
         }
+        lastCmd = hasImplicitLine ? "L" : "M";
         break;
       }
       case "L": {
-        while (peek()?.kind === "num") {
-          pushPoint(target(readCoordPair(), rel));
-        }
+        while (scanner.hasNumber()) pushPoint(readPair(rel));
         lastCmd = "L";
         lastCtrl = null;
         break;
       }
       case "H": {
-        while (peek()?.kind === "num") {
-          pushPoint({ x: readNum() + (rel ? current.x : 0), y: current.y });
+        while (scanner.hasNumber()) {
+          pushPoint({ x: scanner.readNumber() + (rel ? current.x : 0), y: current.y });
         }
         lastCmd = "H";
         lastCtrl = null;
         break;
       }
       case "V": {
-        while (peek()?.kind === "num") {
-          pushPoint({ x: current.x, y: readNum() + (rel ? current.y : 0) });
+        while (scanner.hasNumber()) {
+          pushPoint({ x: current.x, y: scanner.readNumber() + (rel ? current.y : 0) });
         }
         lastCmd = "V";
         lastCtrl = null;
         break;
       }
       case "C": {
-        while (peek()?.kind === "num") {
-          const c1 = target(readCoordPair(), rel);
-          const c2 = target(readCoordPair(), rel);
-          const c3 = target(readCoordPair(), rel);
+        while (scanner.hasNumber()) {
+          const c1 = readPair(rel);
+          const c2 = readPair(rel);
+          const c3 = readPair(rel);
           emitCubic(c1, c2, c3);
         }
         lastCmd = "C";
         break;
       }
       case "S": {
-        while (peek()?.kind === "num") {
+        while (scanner.hasNumber()) {
           const c1 =
             (lastCmd === "C" || lastCmd === "S") && lastCtrl ? reflect(lastCtrl, current) : current;
-          const c2 = target(readCoordPair(), rel);
-          const c3 = target(readCoordPair(), rel);
+          const c2 = readPair(rel);
+          const c3 = readPair(rel);
           emitCubic(c1, c2, c3);
         }
         lastCmd = "S";
         break;
       }
       case "Q": {
-        while (peek()?.kind === "num") {
-          const c1 = target(readCoordPair(), rel);
-          const c2 = target(readCoordPair(), rel);
+        while (scanner.hasNumber()) {
+          const c1 = readPair(rel);
+          const c2 = readPair(rel);
           emitQuadratic(c1, c2);
         }
         lastCmd = "Q";
         break;
       }
       case "T": {
-        while (peek()?.kind === "num") {
+        while (scanner.hasNumber()) {
           const c1 =
             (lastCmd === "Q" || lastCmd === "T") && lastCtrl ? reflect(lastCtrl, current) : current;
-          const c2 = target(readCoordPair(), rel);
+          const c2 = readPair(rel);
           emitQuadratic(c1, c2);
         }
         lastCmd = "T";
         break;
       }
       case "A": {
-        while (peek()?.kind === "num") {
-          const rx = readNum();
-          const ry = readNum();
-          const rot = readNum();
-          const large = readNum() !== 0;
-          const sweep = readNum() !== 0;
-          const end = target(readCoordPair(), rel);
+        while (scanner.hasNumber()) {
+          const rx = scanner.readNumber();
+          const ry = scanner.readNumber();
+          const rot = scanner.readNumber();
+          const large = scanner.readFlag();
+          const sweep = scanner.readFlag();
+          const end = readPair(rel);
           const pts = sampleArc(current, end, rx, ry, rot, large, sweep, tolerance);
           if (currentPoly) currentPoly.push(...pts.slice(1));
           current = end;
@@ -184,7 +170,7 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
         break;
       }
       default:
-        throw new Error(`Comando de path no soportado: ${tok.value}`);
+        throw new Error(`Comando de path no soportado: ${command}`);
     }
   }
 
@@ -192,16 +178,67 @@ export function flattenPathData(d: string, tolerance = 0.1): Polygon2D[] {
   return polygons;
 }
 
-function tokenize(d: string): Token[] {
-  const tokens: Token[] = [];
-  const re = /([a-zA-Z])|([+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(d)) !== null) {
-    if (m[1] !== undefined) {
-      tokens.push({ kind: "cmd", value: m[1] });
-    } else {
-      tokens.push({ kind: "num", value: parseFloat(m[2]) });
+/**
+ * Escáner del atributo `d`. A diferencia de un tokenizador genérico, sabe
+ * leer los flags de arco como caracteres sueltos (`0`/`1`), de modo que
+ * `A 5 5 0 0110 10` se interpreta como large=0, sweep=1, x=10, y=10.
+ */
+class PathScanner {
+  private readonly numberPattern = /[+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?/y;
+  private pos = 0;
+
+  constructor(private readonly data: string) {}
+
+  atEnd(): boolean {
+    this.skipSeparators();
+    return this.pos >= this.data.length;
+  }
+
+  hasNumber(): boolean {
+    this.skipSeparators();
+    const ch = this.data[this.pos];
+    return ch !== undefined && /[0-9.+-]/.test(ch);
+  }
+
+  readCommand(): string {
+    this.skipSeparators();
+    const ch = this.data[this.pos];
+    if (ch === undefined || !/[a-zA-Z]/.test(ch)) {
+      throw new Error("Se esperaba un comando de path");
+    }
+    this.pos++;
+    return ch;
+  }
+
+  readNumber(): number {
+    this.skipSeparators();
+    this.numberPattern.lastIndex = this.pos;
+    const match = this.numberPattern.exec(this.data);
+    if (!match) {
+      throw new Error("Faltan argumentos numéricos en el atributo d");
+    }
+    this.pos = this.numberPattern.lastIndex;
+    return Number(match[0]);
+  }
+
+  readFlag(): boolean {
+    this.skipSeparators();
+    const ch = this.data[this.pos];
+    if (ch !== "0" && ch !== "1") {
+      throw new Error("Se esperaba un flag de arco (0 o 1) en el atributo d");
+    }
+    this.pos++;
+    return ch === "1";
+  }
+
+  private skipSeparators(): void {
+    while (this.pos < this.data.length) {
+      const ch = this.data[this.pos];
+      if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === ",") {
+        this.pos++;
+      } else {
+        break;
+      }
     }
   }
-  return tokens;
 }
