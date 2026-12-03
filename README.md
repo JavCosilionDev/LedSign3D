@@ -15,8 +15,12 @@ tres piezas con encastres tipo "click":
 ## Características (v0.1)
 
 - Carga de SVG por arrastrar-soltar (límite 10 MB, sanitizado contra XSS).
-- Parseo de shapes y paths con curvas (Bézier/arcos), transformaciones y agujeros
-  (fill-rule even-odd).
+- Parseo de shapes y paths con curvas (Bézier/arcos), transformaciones, `viewBox`,
+  `<svg>` anidado y agujeros con `fill-rule` **even-odd** y **nonzero**
+  (default even-odd). Respeta `fill`, `fill-rule`, `fill-opacity`, `opacity`,
+  `display` y `visibility`, incluida la herencia desde grupos.
+- Límites de entrada para SVG adversariales (elementos, vértices, profundidad y
+  comandos por path) con mensajes claros.
 - **Configurar SVG**: ajusta el tamaño máximo del letrero (dimensión más larga,
   mínimo 50 mm). Un SVG pequeño se escala automáticamente para ser imprimible y
   el tamaño resultante se muestra en tiempo real.
@@ -136,6 +140,15 @@ El estado de las correcciones pendientes y su prioridad se mantiene en el
 - **Exportación:** STL propio + JSZip (carga bajo demanda)
 - **Testing:** Vitest + @testing-library/react + Playwright
 - **Calidad:** ESLint + Prettier + Husky + lint-staged
+
+### Limitaciones conocidas del parser SVG
+
+- `<text>`, `<use>`, `<image>` y `<foreignObject>` se ignoran (no generan
+  geometría). El sanitizador elimina referencias externas.
+- Un único subcamino `nonzero` auto-intersectado se trata como polígono simple;
+  no se descompone en regiones disjuntas.
+- El `viewBox` raíz se normaliza a sus propias unidades: el tamaño físico lo fija
+  el parámetro _Configurar SVG_, no los atributos `width`/`height` de la raíz.
 
 ## Roadmap
 

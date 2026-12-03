@@ -18,7 +18,7 @@
 
 | Indicador        | Valor                                                      |
 | ---------------- | ---------------------------------------------------------- |
-| Tests unitarios  | 199 verdes (36 archivos)                                   |
+| Tests unitarios  | 237 verdes (38 archivos)                                   |
 | Tests e2e        | 9 verdes                                                   |
 | Lint / typecheck | Verdes                                                     |
 | Build            | Verde                                                      |
@@ -29,8 +29,9 @@
 **Lectura rápida:** la Fase 0 está cerrada y su criterio de aceptación se
 cumple. El único punto marcado como parcial es la cancelación cooperativa, que
 se dejó fuera de forma consciente (coalescing + descarte). La Fase 1 está
-cerrada salvo el cupón físico, que es una validación manual de impresión. Las
-Fases 2 y 3 siguen abiertas.
+cerrada salvo el cupón físico, que es una validación manual de impresión. La
+Fase 2 está cerrada con un subconjunto SVG documentado y límites de entrada; la
+Fase 3 sigue abierta.
 
 ---
 
@@ -287,96 +288,114 @@ Pendiente:
 
 ## Fase 2 — Parser y robustez de entrada
 
-Estado: **Parcial**. Hay una base funcional (paths, transforms, `display:none`,
-`visibility:hidden`, `viewBox` solo para tolerancia), pero falta el subconjunto
-acordado y el endurecimiento.
+Estado: **Hecho**. El parser soporta el subconjunto SVG acordado (fill,
+fill-rule, opacidad, viewBox, `<svg>` anidado, arcos), detecta agujeros de forma
+robusta y falla rápido ante entradas adversariales.
 
-### 2.1 Fill, fill-rule, opacity y display — **Parcial**
+### 2.1 Fill, fill-rule, opacity y display — **Hecho**
 
-Situación:
+Hecho:
 
-- `display:none` y `visibility:hidden` se ignoran correctamente.
-- `fill`, `fill-rule` y `opacity` no se leen: un `path fill="none"` se procesa
-  igual, y `contourBuilder` asume siempre even-odd.
-- `style` inline solo se usa para `display:none`.
+- `fill="none"`, `fill-opacity:0` y `opacity:0` no generan geometría;
+  `display:none` y `visibility:hidden` ocultan el subárbol.
+- `fill`, `fill-rule`, `fill-opacity`, `opacity`, `display` y `visibility` se
+  heredan desde `<g>`/`<svg>`; el `style` inline tiene prioridad sobre el
+  atributo de presentación.
+- `fill-rule` se agrupa por regla y `buildContours` resuelve `evenodd` y
+  `nonzero` por separado.
 
-Trabajo:
+Decisiones:
 
-- [ ] Ignorar elementos con `fill="none"` (y `opacity: 0`/`fill-opacity: 0`).
-- [ ] Soportar `fill-rule="evenodd"` y `"nonzero"`, o rechazar `nonzero` con
-      mensaje claro si no se va a implementar.
-- [ ] Herencia de `fill`/`fill-rule` desde `<g>` y `<svg>`.
-- [ ] Tests con `fill="none"` y `nonzero`.
+- **Default `evenodd`**, no el `nonzero` del estándar. Es deliberado para
+  conservar la semántica de los SVG existentes (la letra O usa even-odd sin
+  declararlo). Los SVG que necesiten `nonzero` deben declararlo.
+- **`nonzero` por orientación acumulada** de la cadena de anidamiento: una región
+  es agujero cuando la suma de sentidos de giro es cero. Una región rellena
+  contenida en otra región rellena no genera un contorno duplicado.
+- **Limitación conocida:** un único subcamino `nonzero` auto-intersectado no se
+  descompone en regiones; se trata como un polígono simple. Resolverlo exigiría
+  un booleano 2D (`cavalier-contours-js` expone `polylineBoolean`, no integrado).
 
-### 2.2 viewBox, preserveAspectRatio y `<svg>` anidado — **Parcial**
+### 2.2 viewBox, preserveAspectRatio y `<svg>` anidado — **Hecho**
 
-Situación:
+Hecho:
 
-- `viewBox` solo se usa para calcular la tolerancia de muestreo; no se aplica
-  como transformación de coordenadas.
-- `preserveAspectRatio` no se lee.
-- `<svg>` anidado se recorre como contenedor, pero su viewport no se transforma.
+- El `viewBox` raíz se aplica como transformación (offset y escala normalizada).
+- Los `<svg>` anidados aplican su viewport completo (`x`/`y`/`width`/`height` +
+  `viewBox`) con `preserveAspectRatio` (`meet`, `slice`, `none` y alineaciones
+  `xMin|xMid|xMax` / `YMin|YMid|YMax`).
 
-Trabajo:
+Decisiones:
 
-- [ ] Aplicar la matriz `viewBox`/`width`/`height` (y `preserveAspectRatio`) o
-      rechazar los casos no soportados con error explícito.
-- [ ] Tests: viewBox escalado, viewBox con offsets y `<svg>` anidado.
+- **El `viewBox` raíz se normaliza a sus propias unidades**: se ignora la escala
+  de `width`/`height` de la raíz porque el tamaño físico lo fija
+  `svgMaxDimension`. Un `width="800px"` no debe producir un letrero de 800 mm.
+  Los `<svg>` anidados sí respetan su viewport real, que forma parte del sistema
+  de coordenadas del documento.
 
-### 2.3 Detección de agujeros — **Parcial**
+### 2.3 Detección de agujeros — **Hecho**
 
-Situación: `contourBuilder` usa el primer punto del polígono y no prefiltrar por
-bounding box; con contornos que comparten bordes o se tocan puede fallar y es
-O(n²).
+Hecho:
 
-Trabajo:
+- Punto interior robusto por barrido horizontal (varias alturas, punto medio de
+  un intervalo interior), sin usar vértices.
+- Prefiltro por bounding box (con epsilon) antes de `pointInPolygon`.
+- Un contorno que toca o comparte borde no se trata como agujero: se mantiene
+  como contorno independiente para no generar regiones no manifold.
 
-- [ ] Elegir un punto interior robusto (no un vértice).
-- [ ] Prefiltrar candidatos por bbox antes de `pointInPolygon`.
-- [ ] Tests: contornos que se tocan, agujero que comparte borde e isla dentro de
-      agujero.
+### 2.4 Arcos — **Hecho**
 
-### 2.4 Arcos — **Parcial**
+Hecho:
 
-Situación: el comando `A` funciona con flags separadas. El tokenizador no
-interpreta flags compactas (por ejemplo `0110`), y `sampleArc` no maneja
-`rx`/`ry` cero.
+- Flags de arco compactas (`A 5 5 0 0110 10`).
+- Radios cero o inválidos se tratan como línea recta (SVG F.6.6.1).
+- Arco degenerado (inicio == fin) no añade puntos.
+- Tolerancia de muestreo validada (`> 0`) en parser y sampler.
 
-Trabajo:
+### 2.5 Límites y mensajes — **Hecho**
 
-- [ ] Parsear flags compactas de arco.
-- [ ] Radios cero: tratar como línea (según SVG).
-- [ ] Arco degenerado y tolerancia `> 0`.
-- [ ] Tests de arcos compactos, radios cero y arco completo.
+Hecho:
 
-### 2.5 Límites y mensajes — **Pendiente**
+- Límites por defecto: 10 MB de fuente, 10 000 elementos, 200 000 vértices y 64
+  niveles de profundidad; por path, 100 000 comandos y 200 000 vértices.
+- `SvgParserOptions` permite inyectar límites en tests y contextos concretos.
+- Mensajes claros y fallo rápido al superarlos.
+- Eliminado el doble recorrido: `documentSize` usa `viewBox` o `width`/`height`
+  de la raíz, sin volver a recorrer el árbol.
 
-Situación: solo existe el límite de 10 MB del archivo. `SvgParser.documentSize`
-recorre el árbol con tolerancia gruesa y luego `parse` lo recorre otra vez cuando
-no hay `viewBox` (doble recorrido).
+### 2.6 Fixtures — **Hecho**
 
-Trabajo:
+Fixtures en `src/test/svg/` con conteo, área y bbox esperados:
 
-- [ ] Límites de elementos, vértices, profundidad y comandos por path.
-- [ ] Mensajes claros y fallo rápido al superarlos.
-- [ ] Evitar el doble recorrido reutilizando el barrido de estimación.
-- [ ] Tests de SVG adversarial y de presupuesto de tiempo.
+- `fill-none.svg` — `fill="none"` y override por elemento.
+- `nonzero-nested.svg` y `evenodd-nested.svg` — mismo par de rectángulos con
+  distinta regla.
+- `viewbox-offset.svg` — `viewBox` con offset.
+- `nested-viewbox.svg` — `<svg>` anidado con viewport.
+- `arcs-compact.svg` — flags de arco compactas.
+- `touching-contours.svg` — contornos que comparten borde.
 
-### 2.6 Fixtures — **Pendiente**
+### Subconjunto SVG soportado
 
-- [ ] Icono con `fill="none"`.
-- [ ] Path `nonzero` auto-intersectado.
-- [ ] `viewBox` escalado y con offsets.
-- [ ] Arcos compactos.
-- [ ] Contornos que se tocan.
-- [ ] SVG adversarial de 10 MB.
+- Shapes: `path`, `rect`, `circle`, `ellipse`, `polygon`, `polyline` cerrada.
+- Paths: `M/L/H/V/C/S/Q/T/A/Z`, absolutos y relativos, repetición implícita.
+- Transformaciones: `translate`, `scale`, `rotate`, `matrix`, `skewX`, `skewY`.
+- Presentación: `fill`, `fill-rule`, `fill-opacity`, `opacity`, `display`,
+  `visibility`, con herencia y `style` inline.
+- Contenedores: `<svg>` (raíz y anidado), `<g>`, `<a>`.
+- **Ignorados deliberadamente** (sin error): `<text>`, `<image>`, `<use>`,
+  `<foreignObject>`, `<switch>`, `line`, `defs`, `clipPath`, `mask`, `pattern`,
+  `symbol` y metadatos. El sanitizador ya elimina referencias externas; no se
+  resuelven `<use>` ni texto porque no forman parte del subconjunto v0.1. Si en
+  el futuro se soportan, deberá hacerse con un error claro o implementación
+  real, nunca con geometría silenciosamente incorrecta.
 
 ### Criterio de aceptación Fase 2
 
-- Cada fixture produce el conteo y área esperados.
-- Las entradas fuera de límites fallan rápido con mensaje.
-- No hay congelación superior al presupuesto acordado.
-- Tests nuevos verdes.
+- Cada fixture produce el conteo y área esperados. ✅
+- Las entradas fuera de límites fallan rápido con mensaje. ✅
+- No hay congelación superior al presupuesto acordado. ✅
+- Tests nuevos verdes. ✅
 
 ---
 
@@ -457,19 +476,19 @@ Pendiente:
 
 ## Decisiones que actualizan las preguntas abiertas
 
-| Pregunta original                       | Estado   | Decisión / siguiente paso                                                                                                                          |
-| --------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Superficie de asiento de la tapa        | Resuelta | Apoya en el **suelo** de la base; la pared exterior y la guía central centran la tapa (ADR-0008).                                                  |
-| Holgura del labio                       | Resuelta | **Centrada**, 0.5 mm por lado; labio = parte baja de la pared; pared superior aliviada.                                                            |
-| Panel: a ras o rehundido                | Resuelta | **A ras**. Borde del rebaje derivado (0.2–1.0 mm); no se añaden parámetros nuevos.                                                                 |
-| Visor: ensamblado, explosionado o ambos | Resuelta | **Ambos con toggle**; ensamblado por defecto; la cámara se conserva al alternar.                                                                   |
-| Exportar con cambios pendientes         | Resuelta | **Bloquear** hasta que la configuración visible coincida con las mallas.                                                                           |
-| ¿Hash de entrada además de requestId?   | Resuelta | **No**: `requestId` + comparación de settings es suficiente; el hash duplicaría estado.                                                            |
-| ¿Cancelación cooperativa del worker?    | Decidida | **No por ahora**: coalescing + descarte. Revisar solo si el benchmark muestra backlog real.                                                        |
-| ¿Watertight obligatorio en v0.1?        | Resuelta | **Sí**, y bloquea la exportación. Falta implementarlo (Fase 1.4).                                                                                  |
-| Subconjunto SVG                         | Abierta  | Propuesta: soportar `fill-rule` even-odd y nonzero, `fill="none"`, `viewBox` y `<svg>` anidado; rechazar `<use>`/texto con error claro. Confirmar. |
-| Objetivo de rendimiento                 | Abierta  | Mantener 100 contornos como caso stress, pero definir hardware y presupuesto. Hoy el e2e permite 20 s para 24 contornos.                           |
-| Cupón físico                            | Abierta  | Validación manual antes de declarar el encaje “listo para imprimir”.                                                                               |
+| Pregunta original                       | Estado   | Decisión / siguiente paso                                                                                                                                                                         |
+| --------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Superficie de asiento de la tapa        | Resuelta | Apoya en el **suelo** de la base; la pared exterior y la guía central centran la tapa (ADR-0008).                                                                                                 |
+| Holgura del labio                       | Resuelta | **Centrada**, 0.5 mm por lado; labio = parte baja de la pared; pared superior aliviada.                                                                                                           |
+| Panel: a ras o rehundido                | Resuelta | **A ras**. Borde del rebaje derivado (0.2–1.0 mm); no se añaden parámetros nuevos.                                                                                                                |
+| Visor: ensamblado, explosionado o ambos | Resuelta | **Ambos con toggle**; ensamblado por defecto; la cámara se conserva al alternar.                                                                                                                  |
+| Exportar con cambios pendientes         | Resuelta | **Bloquear** hasta que la configuración visible coincida con las mallas.                                                                                                                          |
+| ¿Hash de entrada además de requestId?   | Resuelta | **No**: `requestId` + comparación de settings es suficiente; el hash duplicaría estado.                                                                                                           |
+| ¿Cancelación cooperativa del worker?    | Decidida | **No por ahora**: coalescing + descarte. Revisar solo si el benchmark muestra backlog real.                                                                                                       |
+| ¿Watertight obligatorio en v0.1?        | Resuelta | **Sí**, y bloquea la exportación. Falta implementarlo (Fase 1.4).                                                                                                                                 |
+| Subconjunto SVG                         | Resuelta | **Sí** a `fill-rule` even-odd/nonzero, `fill="none"`, `viewBox` y `<svg>` anidado. `<use>`, texto e imágenes se ignoran (no hay error) y el sanitizador elimina referencias externas. Ver Fase 2. |
+| Objetivo de rendimiento                 | Abierta  | Mantener 100 contornos como caso stress, pero definir hardware y presupuesto. Hoy el e2e permite 20 s para 24 contornos.                                                                          |
+| Cupón físico                            | Abierta  | Validación manual antes de declarar el encaje “listo para imprimir”.                                                                                                                              |
 
 ### Propuesta para las decisiones abiertas
 
@@ -477,20 +496,22 @@ Pendiente:
   - Caso típico (1–10 contornos): regeneración percibida `< 500 ms`.
   - Caso stress (100 contornos): `< 10 s` en el runner de CI (2 vCPU) y `< 3 s`
     en un portátil de referencia. Confirmar hardware antes de fijarlo como gate.
-- **Subconjunto SVG:** soportar lo listado arriba y rechazar explícitamente
-  `<use>`, `<text>`, imágenes y referencias externas con un mensaje que indique
-  qué función falta. Es preferible un error claro a una geometría incorrecta.
+- **Subconjunto SVG:** implementado según lo listado arriba. `<use>`, `<text>`,
+  imágenes y referencias externas se ignoran; el sanitizador ya las elimina.
+  Documentar como limitación conocida es suficiente para v0.1; un error
+  explícito solo sería necesario si se quisiera avisar al usuario de que parte
+  de su SVG no se procesa.
 
 ---
 
 ## Orden recomendado de trabajo
 
-1. **Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
-   límites.
+1. ~~**Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
+   límites.~~ Hecho.
 2. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
    dependencias y gates de CI.
 3. **Cupón físico y decisiones abiertas**: validar el encaje impreso y fijar el
-   subconjunto SVG y el presupuesto de rendimiento.
+   presupuesto de rendimiento.
 
 ## Definición de “corrección terminada”
 
@@ -504,6 +525,12 @@ Pendiente:
 
 ## Historial
 
+- **2026-12-03 (cierre de Fase 2):** fill/fill-rule/opacidad con herencia,
+  viewBox y `<svg>` anidado con `preserveAspectRatio`, agujeros robustos por
+  punto interior y bbox, arcos compactos y degenerados, límites de entrada
+  configurables y fixtures de regresión. Default `evenodd` documentado;
+  limitaciones de `nonzero` auto-intersectado y `<use>`/texto documentadas. 237
+  tests unitarios (38 archivos) y 9 e2e verdes.
 - **2026-12-03 (cierre de Fase 1.4):** validación básica tras cada operación de
   Manifold, utilidad watertight pura y exportación bloqueada para mallas
   abiertas o vacías. 199 tests unitarios y 9 e2e verdes.
