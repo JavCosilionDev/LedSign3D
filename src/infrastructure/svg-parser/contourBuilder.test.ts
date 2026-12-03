@@ -77,6 +77,18 @@ describe("buildContours", () => {
     expect(contours[0].holes).toHaveLength(1);
   });
 
+  it("mantiene separados dos contornos que comparten un borde", () => {
+    const contours = buildContours([rect(0, 0, 100, 100), rect(100, 0, 120, 20)]);
+    expect(contours).toHaveLength(2);
+    expect(contours.every((c) => c.holes.length === 0)).toBe(true);
+  });
+
+  it("no trata como agujero un contorno interior que toca el borde exterior", () => {
+    const contours = buildContours([rect(0, 0, 100, 100), rect(0, 30, 30, 70)]);
+    expect(contours).toHaveLength(2);
+    expect(contours.every((c) => c.holes.length === 0)).toBe(true);
+  });
+
   it("descarta polígonos degenerados", () => {
     const degenerate: Polygon2D = {
       points: [
