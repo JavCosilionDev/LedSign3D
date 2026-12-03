@@ -4,11 +4,22 @@ import type { ProjectSettings } from "../../domain/value-objects/ProjectSettings
 import type { IGeometryGateway } from "../../application/ports/IGeometryGateway";
 import type { WorkerRequest, WorkerResponse } from "./geometryWorkerCore";
 
+interface PendingGeneration {
+  readonly request: WorkerRequest;
+  readonly resolve: (assemblies: Assembly[]) => void;
+  readonly reject: (err: Error) => void;
+}
+
 /**
  * Implementación de IGeometryGateway mediante un Web Worker de módulo.
  *
  * Envía los contornos (ya parseados en el hilo principal) y la configuración;
  * recibe los ensamblajes con las mallas transferidas por ArrayBuffer.
+ *
+ * Coalescing: solo hay una generación en vuelo. Las solicitudes que llegan
+ * mientras tanto no se envían al worker; se conserva únicamente la última y las
+ * anteriores se rechazan. Así, mover un slider no acumula trabajos obsoletos ni
+ * retrasa la configuración más reciente.
  *
  * El worker se crea de forma DIFERIDA (en la primera generación) y `dispose()`
  * lo libera y lo deja en `null`. Así, el doble montaje de React StrictMode en
@@ -19,15 +30,14 @@ import type { WorkerRequest, WorkerResponse } from "./geometryWorkerCore";
 export class GeometryWorkerGateway implements IGeometryGateway {
   private worker: Worker | null = null;
   private nextId = 1;
-  private readonly pending = new Map<
-    number,
-    { resolve: (assemblies: Assembly[]) => void; reject: (err: Error) => void }
-  >();
+  private readonly pending = new Map<number, PendingGeneration>();
+  private inFlightId: number | null = null;
+  private queuedId: number | null = null;
 
   constructor(private readonly createWorker: () => Worker = defaultWorkerFactory) {}
 
   generateAssemblies(contours: readonly Contour[], settings: ProjectSettings): Promise<Assembly[]> {
-    const worker = this.ensureWorker();
+    this.ensureWorker();
     const id = this.nextId++;
     const request: WorkerRequest = {
       id,
@@ -36,15 +46,44 @@ export class GeometryWorkerGateway implements IGeometryGateway {
       settings: settings.toJSON(),
     };
     return new Promise<Assembly[]>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      worker.postMessage(request);
+      this.pending.set(id, { request, resolve, reject });
+
+      if (this.inFlightId === null) {
+        this.post(id);
+        return;
+      }
+
+      // Latest wins: se descarta la espera anterior y se conserva esta.
+      if (this.queuedId !== null) {
+        const superseded = this.pending.get(this.queuedId);
+        this.pending.delete(this.queuedId);
+        superseded?.reject(new Error("Solicitud de geometría reemplazada por una más reciente"));
+      }
+      this.queuedId = id;
     });
   }
 
   dispose(): void {
     this.worker?.terminate();
     this.worker = null;
+    this.inFlightId = null;
+    this.queuedId = null;
     this.rejectAll(new Error("Worker finalizado"));
+  }
+
+  private post(id: number): void {
+    const entry = this.pending.get(id);
+    if (!entry || !this.worker) return;
+    this.inFlightId = id;
+    this.worker.postMessage(entry.request);
+  }
+
+  /** Envía la solicitud en cola cuando el worker queda libre. */
+  private pump(): void {
+    if (this.inFlightId !== null || this.queuedId === null) return;
+    const id = this.queuedId;
+    this.queuedId = null;
+    this.post(id);
   }
 
   private ensureWorker(): Worker {
@@ -56,13 +95,17 @@ export class GeometryWorkerGateway implements IGeometryGateway {
       const entry = this.pending.get(msg.id);
       if (!entry) return;
       this.pending.delete(msg.id);
+      if (this.inFlightId === msg.id) this.inFlightId = null;
       if (msg.type === "result") {
         entry.resolve(msg.assemblies);
       } else {
         entry.reject(new Error(msg.error));
       }
+      this.pump();
     };
     worker.onerror = (event) => {
+      this.inFlightId = null;
+      this.queuedId = null;
       this.rejectAll(new Error(event.message || "Error en el worker de geometría"));
     };
 

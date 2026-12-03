@@ -95,6 +95,42 @@ describe("GeometryWorkerGateway", () => {
     await expect(promise).rejects.toThrow();
   });
 
+  it("serializa las generaciones y solo conserva la última pendiente", async () => {
+    const settings = ProjectSettings.create();
+    const first = gateway.generateAssemblies([contour], settings);
+    expect(worker.posted).toHaveLength(1);
+
+    const superseded = gateway.generateAssemblies([contour], settings);
+    expect(worker.posted).toHaveLength(1);
+
+    const latest = gateway.generateAssemblies([contour], settings);
+    expect(worker.posted).toHaveLength(1);
+    await expect(superseded).rejects.toThrow(/reemplaz/i);
+
+    respond(worker, { id: 1, type: "result", assemblies: [{ contourId: "a" }] });
+    await expect(first).resolves.toEqual([{ contourId: "a" }]);
+
+    // Al terminar la generación en vuelo se envía solo la última pendiente.
+    expect(worker.posted).toHaveLength(2);
+    expect(worker.posted[1]).toMatchObject({ id: 3 });
+
+    respond(worker, { id: 3, type: "result", assemblies: [{ contourId: "c" }] });
+    await expect(latest).resolves.toEqual([{ contourId: "c" }]);
+  });
+
+  it("dispose rechaza también la solicitud en cola", async () => {
+    const settings = ProjectSettings.create();
+    const inFlight = gateway.generateAssemblies([contour], settings);
+    const queued = gateway.generateAssemblies([contour], settings);
+
+    gateway.dispose();
+
+    await expect(inFlight).rejects.toThrow();
+    await expect(queued).rejects.toThrow();
+    expect(worker.terminated).toBe(true);
+    expect(worker.posted).toHaveLength(1);
+  });
+
   it("recrea el worker tras dispose (doble montaje de StrictMode)", async () => {
     // Primer uso crea el worker; dispose lo termina (simula el desmontaje).
     const first = gateway.generateAssemblies([contour], ProjectSettings.create());
