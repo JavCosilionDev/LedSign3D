@@ -18,18 +18,19 @@
 
 | Indicador        | Valor                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| Tests unitarios  | 176 verdes (32 archivos)                                     |
-| Tests e2e        | 8 verdes                                                     |
+| Tests unitarios  | 187 verdes (35 archivos)                                     |
+| Tests e2e        | 9 verdes                                                     |
 | Lint / typecheck | Verdes                                                       |
 | Build            | Verde                                                        |
 | Modelo de encaje | `AssemblyFit` como fuente única (ADR-0008)                   |
 | Worker           | Coalescing latest-wins; sin cancelación cooperativa          |
 | Exportación      | Bloqueada si la configuración visible no coincide con mallas |
 
-**Lectura rápida:** la Fase 0 tiene cerrado el núcleo de estado y exportación;
-quedan FileDrop/descarga, Bootstrap CDN, fallback WebGL y sus tests de
-regresión. La Fase 1 está casi completa; falta la validación watertight y la
-validación de mallas tras cada booleano. Las Fases 2 y 3 siguen abiertas.
+**Lectura rápida:** la Fase 0 está cerrada y su criterio de aceptación se
+cumple. El único punto marcado como parcial es la cancelación cooperativa, que
+se dejó fuera de forma consciente (coalescing + descarte). La Fase 1 está casi
+completa; falta la validación watertight y la validación de mallas tras cada
+booleano. Las Fases 2 y 3 siguen abiertas.
 
 ---
 
@@ -94,75 +95,78 @@ Hecho:
 - `Viewer` muestra el error y el estado de generación.
 - Tests: transiciones de estado en `stores.test.ts`.
 
-### 0.4 FileDrop y descarga — **Pendiente**
+### 0.4 FileDrop y descarga — **Hecho**
 
-Archivos: `FileDrop.tsx`, `download.ts`.
+Archivos: `FileDrop.tsx`, `FileDrop.test.tsx`, `download.ts`,
+`download.test.ts`, `styles.css`.
 
-Problemas detectados:
+Problema: el `<input type="file">` vivía dentro del `div` que llama a
+`input.click()`; el click del input burbujeaba y volvía a abrir el diálogo.
+Además, `downloadBlob` revocaba el object URL en el mismo tick del click.
 
-- El `<input type="file">` está dentro del `div` con `onClick` que llama a
-  `input.click()`. Al pulsar el input, el click burbujea y puede abrir el
-  diálogo dos veces o entrar en recursión.
-- `downloadBlob` revoca el object URL inmediatamente después de `anchor.click()`;
-  algunos navegadores necesitan que la revocación ocurra en el siguiente tick.
+Hecho:
 
-Trabajo:
+- El input salió del área clicable (hermano del `div`, oculto con
+  `.filedrop-input`). El click de la zona abre un único diálogo.
+- `downloadBlob` revoca el object URL en `setTimeout(…, 0)`, después de
+  `anchor.remove()`, para que el navegador consuma la URL.
+- Tests: click en la zona = un solo `input.click()`; click nacido en el input
+  no reabre el diálogo; `downloadBlob` crea un object URL, no lo revoca en el
+  mismo tick y lo revoca exactamente una vez.
 
-- [ ] Sacar el input del área clicable o detener la propagación de su click.
-- [ ] Revocar el object URL de forma diferida y segura (`setTimeout(…, 0)` o
-      `requestAnimationFrame`), manteniendo el `anchor.remove()` inmediato.
-- [ ] Test de regresión: un solo `input.click()` por click en la zona.
-- [ ] Test: `downloadBlob` crea y revoca exactamente un object URL.
+### 0.5 Quitar Bootstrap CDN — **Hecho**
 
-### 0.5 Quitar Bootstrap CDN — **Pendiente**
+Archivo: `index.html`, `styles.css`, `e2e/app.spec.ts`.
 
-Archivo: `index.html`.
+Hecho:
 
-Situación: siguen el CSS y el JS de Bootstrap 5.3.8 desde `cdn.jsdelivr.net`
-(líneas 12-17 y 22-26). La aplicación usa clases y estilos propios.
+- Eliminados el CSS y el JS de Bootstrap 5.3.8 de `cdn.jsdelivr.net`; no queda
+  ningún recurso externo en `index.html`.
+- Añadido un reset mínimo (`button`, `input`, `select`, `textarea`
+  heredan tipografía; `line-height` base) para conservar la apariencia que
+  aportaba Bootstrap.
+- e2e nuevo: intercepta todas las peticiones, aborta las externas y exige que
+  la lista quede vacía al cargar la app.
 
-Trabajo:
+### 0.6 Fallback WebGL y error boundary — **Hecho**
 
-- [ ] Eliminar ambos `<link>`/`<script>` externos.
-- [ ] Verificar visualmente sidebar, visor, botones, sliders y overlays.
-- [ ] Test/e2e o comprobación de red: la página no hace peticiones a
-      `cdn.jsdelivr.net`.
+Archivos: `webglSupport.ts`, `webglSupport.test.ts`, `Viewer.tsx`,
+`Viewer.test.tsx`, `ErrorBoundary.tsx`, `ErrorBoundary.test.tsx`, `App.tsx`.
 
-### 0.6 Fallback WebGL y error boundary — **Pendiente**
+Hecho:
 
-Archivos: `ViewerScene.ts`, `App.tsx` o nuevo `ErrorBoundary.tsx`.
+- `isWebGLAvailable()` comprueba WebGL2 y, como alternativa, WebGL1; devuelve
+  `false` si crear el contexto lanza.
+- El `Viewer` evalúa la capacidad una sola vez al montar. Sin WebGL muestra un
+  mensaje claro y no instancia la escena.
+- Si `ViewerScene.init` falla pese a la comprobación, se libera la escena y el
+  error se propaga al `ErrorBoundary`, que muestra el fallback sin tumbar la
+  carga, los parámetros ni la exportación.
+- Tests: detección de WebGL2/WebGL1/sin contexto/excepción; mensaje sin WebGL;
+  renderer que lanza con `dispose()` y fallback visible; hijos normales
+  renderizados sin error.
 
-Trabajo:
-
-- [ ] Comprobar disponibilidad de WebGL2 antes de crear `WebGLRenderer`.
-- [ ] Capturar el fallo de creación/contexto y mostrar un mensaje claro en el
-      visor, sin romper el resto de la UI.
-- [ ] `ErrorBoundary` alrededor de `Viewer` para errores de render.
-- [ ] Test de UI con un renderer que lanza (mock) y mensaje visible.
-
-### 0.7 Tests de regresión de Fase 0 — **Parcial**
+### 0.7 Tests de regresión de Fase 0 — **Hecho**
 
 Hecho:
 
 - Resultado de generación anterior ignorado (`useModelPipeline.test.tsx`).
 - Exportación bloqueada con configuración distinta (`ExportPanel.test.tsx`).
 - Transiciones de estado y limpieza (`stores.test.ts`).
-
-Pendiente:
-
-- [ ] Un solo diálogo en FileDrop.
-- [ ] Revocación segura del object URL.
-- [ ] Ausencia de peticiones externas (Bootstrap).
-- [ ] Fallback WebGL visible.
+- Un solo diálogo en FileDrop (`FileDrop.test.tsx`).
+- Revocación diferida del object URL (`download.test.ts`).
+- Ausencia de peticiones externas (`e2e/app.spec.ts`).
+- Fallback WebGL y error boundary (`Viewer.test.tsx`,
+  `ErrorBoundary.test.tsx`).
 
 ### Criterio de aceptación Fase 0
 
-- Tests nuevos verdes y los 176 actuales sin regresión.
-- `typecheck`, `lint`, `test`, `build` y `e2e` verdes.
+- Tests nuevos verdes y los 176 anteriores sin regresión: **187 unitarios**.
+- `typecheck`, `lint`, `format:check`, `test`, `build` y **9 e2e** verdes.
 - El visor nunca muestra geometría de una versión anterior.
 - Exportar durante el debounce está bloqueado.
 - El click de FileDrop abre un solo diálogo.
-- No hay peticiones a `cdn.jsdelivr.net`.
+- No hay peticiones a `cdn.jsdelivr.net` ni a ningún host externo.
 
 ---
 
@@ -480,15 +484,14 @@ Pendiente:
 
 ## Orden recomendado de trabajo
 
-1. **Cerrar Fase 0 restante** (1–2 días): FileDrop, revocación de URL, quitar
-   Bootstrap, fallback WebGL y sus tests. Es barato y elimina deuda de
-   contención.
-2. **Watertight y validación de mallas** (Fase 1.4): es el mayor riesgo de
+1. **Watertight y validación de mallas** (Fase 1.4): es el mayor riesgo de
    corrección de negocio; debe bloquear la exportación.
-3. **Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
+2. **Parser (Fase 2)**: fixtures primero, luego fill/viewBox, agujeros, arcos y
    límites.
-4. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
+3. **Rendimiento y CI (Fase 3)**: caché/LOD, benchmark, arquitectura,
    dependencias y gates de CI.
+4. **Cupón físico y decisiones abiertas**: validar el encaje impreso y fijar el
+   subconjunto SVG y el presupuesto de rendimiento.
 
 ## Definición de “corrección terminada”
 
@@ -502,6 +505,9 @@ Pendiente:
 
 ## Historial
 
+- **2026-12-02 (cierre de Fase 0):** FileDrop abre un solo diálogo, descarga con
+  revocación diferida, Bootstrap eliminado con e2e de red y fallback
+  WebGL/ErrorBoundary. 187 tests unitarios y 9 e2e verdes.
 - **2026-12-02:** revisión tras `1c190b9` (zoom conservado al alternar vista) y
   `d12f7e4` (coalescing del worker). Se actualizan Fase 0, Fase 1 y las
   preguntas abiertas; se añade el estado real y el orden recomendado.
