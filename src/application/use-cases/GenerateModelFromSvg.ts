@@ -5,6 +5,7 @@ import type { Assembly } from "../../domain/entities/Assembly";
 import type { Contour } from "../../domain/entities/Contour";
 import { BuildAssembliesFromContours } from "./BuildAssembliesFromContours";
 import type { BuildAssembliesFromContoursDeps } from "./BuildAssembliesFromContours";
+import { ParseSvg } from "./ParseSvg";
 
 export type GenerateModelFromSvgDeps = BuildAssembliesFromContoursDeps & {
   readonly sanitizer: ISvgSanitizer;
@@ -12,31 +13,28 @@ export type GenerateModelFromSvgDeps = BuildAssembliesFromContoursDeps & {
 };
 
 /**
- * Caso de uso principal de v0.1: SVG (ya cargado) → ensamblajes 3D.
+ * Caso de uso de integración v0.1: SVG (ya cargado) → ensamblajes 3D.
  *
- * Orquesta: sanitizar → parsear a contornos → generar las tres piezas
- * (base, tapa, panel difusor) por contorno → ensamblajes con mallas y
- * metadatos. Útil en tests/Node; en producción el paso pesado se delega
- * en el Web Worker (BuildAssembliesFromContours).
+ * Orquesta en un solo proceso sanitizar → parsear → generar las tres piezas.
+ * En producción el parseo ocurre en el hilo principal (`useModelPipeline` +
+ * `ParseSvg`) y la geometría en el Web Worker; este caso de uso se conserva
+ * como helper de integración para tests/Node y compartir el mismo `ParseSvg`.
  */
 export class GenerateModelFromSvg {
   private readonly buildAssemblies: BuildAssembliesFromContours;
+  private readonly parseSvg: ParseSvg;
 
-  constructor(private readonly deps: GenerateModelFromSvgDeps) {
+  constructor(deps: GenerateModelFromSvgDeps) {
     this.buildAssemblies = new BuildAssembliesFromContours(deps);
+    this.parseSvg = new ParseSvg(deps);
   }
 
   async execute(svgSource: string, settings: ProjectSettings): Promise<Assembly[]> {
-    const contours = this.parse(svgSource);
+    const contours = this.parseSvg.execute(svgSource);
     return this.buildAssemblies.execute(contours, settings);
   }
 
   parse(svgSource: string): Contour[] {
-    const cleanSvg = this.deps.sanitizer.sanitize(svgSource);
-    const contours = this.deps.parser.parse(cleanSvg);
-    if (contours.length === 0) {
-      throw new Error("El SVG no contiene formas cerradas procesables");
-    }
-    return contours;
+    return this.parseSvg.execute(svgSource);
   }
 }

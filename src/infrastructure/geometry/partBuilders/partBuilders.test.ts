@@ -6,7 +6,8 @@ import { ManifoldEngine } from "../manifoldEngine";
 import { CavalierContoursOffsetService } from "../cavalierContoursOffsetService";
 import { GeometryPipeline } from "../GeometryPipeline";
 import { createPartBuilders } from "./index";
-import { meshBounds, meshZRange } from "../MeshUtils";
+import { meshBounds } from "../../../domain/value-objects/MeshBounds";
+import { meshZRange } from "../MeshUtils";
 import { computeAssemblyFit } from "../../../domain/value-objects/AssemblyFit";
 import { isWatertight } from "../../../domain/value-objects/MeshValidation";
 

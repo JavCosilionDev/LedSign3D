@@ -5,7 +5,7 @@ import { PART_TYPES } from "../../domain/entities/Part";
 import type { Contour } from "../../domain/entities/Contour";
 import type { IGeometryBuilderService } from "../../domain/ports/IGeometryBuilderService";
 import type { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
-import { meshBounds } from "../../infrastructure/geometry/MeshUtils";
+import { meshBounds } from "../../domain/value-objects/MeshBounds";
 
 export interface BuildAssembliesFromContoursDeps {
   readonly builder: IGeometryBuilderService;
