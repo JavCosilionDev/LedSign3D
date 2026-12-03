@@ -25,18 +25,23 @@ const IS_NODE = typeof process !== "undefined" && Boolean(process.versions?.node
  * neutrales (Float32Array/Uint32Array) consumibles por Three.js, STL, etc.
  */
 export class ManifoldEngine implements IGeometryEngine {
-  private static toplevel: ManifoldToplevel | null = null;
+  private static initPromise: Promise<ManifoldToplevel> | null = null;
 
-  /** Inicializa el WASM de Manifold (idempotente). */
-  static async init(): Promise<ManifoldToplevel> {
-    if (!ManifoldEngine.toplevel) {
-      const m = IS_NODE
-        ? await manifoldFactory()
-        : await manifoldFactory({ locateFile: () => wasmUrl });
-      m.setup();
-      ManifoldEngine.toplevel = m;
+  /**
+   * Inicializa el WASM de Manifold (idempotente).
+   *
+   * La promesa se cachea para que dos generaciones concurrentes no inicialicen
+   * el módulo dos veces. Si la inicialización falla, se limpia para permitir
+   * un reintento en la siguiente generación.
+   */
+  static init(): Promise<ManifoldToplevel> {
+    if (!ManifoldEngine.initPromise) {
+      ManifoldEngine.initPromise = createToplevel().catch((err: unknown) => {
+        ManifoldEngine.initPromise = null;
+        throw err;
+      });
     }
-    return ManifoldEngine.toplevel;
+    return ManifoldEngine.initPromise;
   }
 
   async extrudeLoops(
@@ -146,4 +151,12 @@ export class ManifoldEngine implements IGeometryEngine {
 function addPolygon(out: SimplePolygon[], polygon: Polygon2D): void {
   const sp: SimplePolygon = polygon.points.map((p) => [p.x, p.y]);
   if (sp.length >= 3) out.push(sp);
+}
+
+async function createToplevel(): Promise<ManifoldToplevel> {
+  const m = IS_NODE
+    ? await manifoldFactory()
+    : await manifoldFactory({ locateFile: () => wasmUrl });
+  m.setup();
+  return m;
 }
