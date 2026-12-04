@@ -14,7 +14,7 @@ visor era fija y el modelo no quedaba centrado sobre ella.
 
 1. **Parámetro `svgMaxDimension` (grupo "Configurar SVG")**: representa la
    dimensión más larga deseada del bounding box del SVG **después de escalar**,
-   en mm, con mínimo 50 y máximo 1000.
+   en mm, con mínimo 100 y máximo 1000.
 2. **Regla de escala (nunca encoge el original)**: el factor es
    `max(svgMaxDimension, dimensionOriginal) / dimensionOriginal`. Si el SVG ya
    supera el valor configurado, se mantiene su tamaño (escala 1); si es menor,
@@ -32,8 +32,11 @@ visor era fija y el modelo no quedaba centrado sobre ella.
 
 ## Consecuencias
 
-- Un SVG de 10×10 se muestra y genera a 50×50 mm por defecto; el usuario puede
-  aumentarlo hasta 1000 mm, nunca por debajo de 50.
+- Un SVG de 10×10 se muestra y genera a 100×100 mm por defecto; el usuario puede
+  aumentarlo hasta 1000 mm, nunca por debajo de 100.
+- Si las figuras del SVG quedan tan próximas que las paredes offset se solapan,
+  el tamaño máximo sube automáticamente por una escalera de candidatos hasta
+  que las tres piezas son sólidos cerrados.
 - La UI muestra en tiempo real "Ancho / Alto" del resultado escalado.
 - La escala se refleja en la geometría generada y, por tanto, en los STL
   exportados.

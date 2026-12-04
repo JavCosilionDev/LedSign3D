@@ -7,6 +7,8 @@ import { useSettingsStore } from "./settingsStore";
 import type { IGeometryGateway } from "../../application/ports/IGeometryGateway";
 import type { Assembly } from "../../domain/entities/Assembly";
 import type { Contour } from "../../domain/entities/Contour";
+import type { Mesh3D } from "../../domain/ports/IGeometryEngine";
+import type { PartType } from "../../domain/entities/Part";
 import type { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 
 class FakeGateway implements IGeometryGateway {
@@ -17,7 +19,7 @@ class FakeGateway implements IGeometryGateway {
     settings: ProjectSettings,
   ): Promise<Assembly[]> {
     this.calls.push({ contours, settings });
-    return contours.map((c) => ({ contourId: c.id }));
+    return contours.map((c) => assemblyWithMeshes(c.id, true));
   }
 }
 
@@ -34,6 +36,46 @@ class DeferredGateway implements IGeometryGateway {
 
   resolve(index: number, assemblies: Assembly[]): void {
     this.resolvers[index]?.(assemblies);
+  }
+}
+
+function tetrahedron(): Mesh3D {
+  return {
+    vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]),
+    triangles: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]),
+    volume: 1 / 6,
+    triangleCount: 4,
+  };
+}
+
+function openTetrahedron(): Mesh3D {
+  const mesh = tetrahedron();
+  return { ...mesh, triangles: mesh.triangles.slice(0, 9), triangleCount: 3 };
+}
+
+function part(type: PartType, contourId: string, mesh: Mesh3D) {
+  return { type, contourId, mesh };
+}
+
+function assemblyWithMeshes(contourId: string, viable: boolean): Assembly {
+  return {
+    contourId,
+    base: part("base", contourId, viable ? tetrahedron() : openTetrahedron()),
+    tapa: part("tapa", contourId, tetrahedron()),
+    panelDifusor: part("panel-difusor", contourId, tetrahedron()),
+  };
+}
+
+class ViabilityGateway implements IGeometryGateway {
+  calls: number[] = [];
+
+  async generateAssemblies(
+    contours: readonly Contour[],
+    settings: ProjectSettings,
+  ): Promise<Assembly[]> {
+    const size = settings.get("svgMaxDimension");
+    this.calls.push(size);
+    return contours.map((c) => assemblyWithMeshes(c.id, size >= 125));
   }
 }
 
@@ -54,7 +96,7 @@ describe("useModelPipeline", () => {
   beforeEach(resetStores);
   afterEach(() => vi.useRealTimers());
 
-  it("al cargar un SVG parsea y genera los ensamblajes escalados a 50 mm", async () => {
+  it("al cargar un SVG parsea y genera los ensamblajes escalados a 100 mm", async () => {
     const gateway = new FakeGateway();
     renderHook(() => useModelPipeline(gateway));
 
@@ -69,15 +111,42 @@ describe("useModelPipeline", () => {
 
     await waitFor(() => expect(gateway.calls).toHaveLength(1));
     expect(gateway.calls[0].contours).toHaveLength(1);
-    // El rect 10×10 se escala a 50×50 (mínimo viable). Con Y invertida, el
-    // bounding box queda en x 0..50, y -50..0.
-    expect(gateway.calls[0].contours[0].boundingBox.maxX).toBeCloseTo(50, 6);
-    expect(Math.abs(gateway.calls[0].contours[0].boundingBox.minY)).toBeCloseTo(50, 6);
+    // El rect 10×10 se escala a 100×100 (mínimo viable). Con Y invertida, el
+    // bounding box queda en x 0..100, y -100..0.
+    expect(gateway.calls[0].contours[0].boundingBox.maxX).toBeCloseTo(100, 6);
+    expect(Math.abs(gateway.calls[0].contours[0].boundingBox.minY)).toBeCloseTo(100, 6);
     expect(useProjectStore.getState().status).toBe("ready");
     expect(useProjectStore.getState().assemblies).toHaveLength(1);
     expect(useProjectStore.getState().geometrySettings).toEqual(
       useSettingsStore.getState().settings.toJSON(),
     );
+  });
+
+  it("sube automáticamente el tamaño máximo cuando las piezas no son cerradas", async () => {
+    const gateway = new ViabilityGateway();
+    renderHook(() => useModelPipeline(gateway));
+
+    await act(async () => {
+      useProjectStore
+        .getState()
+        .setSvgSource(
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
+          "a.svg",
+        );
+    });
+
+    await waitFor(() =>
+      expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(125),
+    );
+    expect(gateway.calls).toEqual([100, 125]);
+    expect(useProjectStore.getState().status).toBe("ready");
+    expect(useProjectStore.getState().geometrySettings?.svgMaxDimension).toBe(125);
+
+    // La actualización del store no debe disparar otra generación.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(gateway.calls).toEqual([100, 125]);
   });
 
   it("cambiar el tamaño máximo del SVG regenera con la nueva escala", async () => {
@@ -95,10 +164,10 @@ describe("useModelPipeline", () => {
     await waitFor(() => expect(gateway.calls).toHaveLength(1));
 
     await act(async () => {
-      useSettingsStore.getState().setParam("svgMaxDimension", 100);
+      useSettingsStore.getState().setParam("svgMaxDimension", 200);
     });
     await waitFor(() => expect(gateway.calls).toHaveLength(2));
-    expect(gateway.calls[1].contours[0].boundingBox.maxX).toBeCloseTo(100, 6);
+    expect(gateway.calls[1].contours[0].boundingBox.maxX).toBeCloseTo(200, 6);
   });
 
   it("ante un SVG sin formas, marca error sin llamar al gateway", async () => {
@@ -138,14 +207,14 @@ describe("useModelPipeline", () => {
     // La primera generación termina después de lanzarse la segunda: su
     // resultado ya no debe aplicarse.
     await act(async () => {
-      gateway.resolve(0, [{ contourId: "old" }]);
+      gateway.resolve(0, [assemblyWithMeshes("old", true)]);
     });
     expect(useProjectStore.getState().assemblies).toEqual([]);
 
     await act(async () => {
-      gateway.resolve(1, [{ contourId: "new" }]);
+      gateway.resolve(1, [assemblyWithMeshes("new", true)]);
     });
-    expect(useProjectStore.getState().assemblies).toEqual([{ contourId: "new" }]);
+    expect(useProjectStore.getState().assemblies.map((a) => a.contourId)).toEqual(["new"]);
   });
 
   it("un cambio de parámetros regenera el modelo (debounced)", async () => {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Contour } from "../../domain/entities/Contour";
 import type { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
-import { applySvgScale } from "../../domain/value-objects/SvgScale";
+import { settingsValuesEqual } from "../../domain/value-objects/ProjectSettings";
 import type { IGeometryGateway } from "../../application/ports/IGeometryGateway";
+import { GenerateViableAssemblies } from "../../application/use-cases/GenerateViableAssemblies";
 import { ParseSvg } from "../../application/use-cases/ParseSvg";
 import { SvgParser } from "../../infrastructure/svg-parser/SvgParser";
 import { SvgSanitizer } from "../../infrastructure/svg-parser/SvgSanitizer";
@@ -14,6 +15,7 @@ import { useSettingsStore } from "./settingsStore";
  *  1. Al cargar un SVG → sanitiza y parsea en el hilo principal → contornos.
  *  2. Escala los contornos (hilo principal) según "Configurar SVG".
  *  3. Envía los contornos escalados + parámetros al worker → ensamblajes.
+ *     Si alguna pieza no es cerrada, sube el tamaño máximo automáticamente.
  *  4. Ante cambios de parámetros → regenera (debounced 250 ms).
  */
 export function useModelPipeline(gateway: IGeometryGateway): void {
@@ -29,24 +31,37 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
     [],
   );
 
+  const generateViable = useMemo(() => new GenerateViableAssemblies({ gateway }), [gateway]);
+
   const generate = useCallback(
     async (contours: readonly Contour[], config: ProjectSettings) => {
       const requestId = ++requestIdRef.current;
       setStatus("generating");
       try {
-        // Escalar en el hilo principal evita reenviar el SVG al cambiar solo el tamaño.
-        const { contours: scaled } = applySvgScale(contours, config.get("svgMaxDimension"));
-        const assemblies = await gateway.generateAssemblies(scaled, config);
+        // Escalar y validar en el hilo principal evita reenviar el SVG al
+        // cambiar solo el tamaño. Si las piezas no son cerradas, el caso de
+        // uso sube el tamaño máximo y devuelve la configuración efectiva.
+        const result = await generateViable.execute(contours, config, {
+          isCancelled: () => requestId !== requestIdRef.current,
+        });
         // Solo la última generación puede escribir el estado: el worker puede
         // resolver antes una petición vieja.
         if (requestId !== requestIdRef.current) return;
-        setAssemblies(assemblies, config.toJSON());
+        // Si la configuración cambió durante la generación, este resultado ya
+        // no representa lo que pidió el usuario; lo reemplaza el más reciente.
+        const current = useSettingsStore.getState().settings;
+        if (!settingsValuesEqual(current.toJSON(), config.toJSON())) return;
+        setAssemblies(result.assemblies, result.settings.toJSON());
+        const effectiveSize = result.settings.get("svgMaxDimension");
+        if (effectiveSize !== config.get("svgMaxDimension")) {
+          useSettingsStore.getState().setParam("svgMaxDimension", effectiveSize);
+        }
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         setStatus("error", toErrorMessage(err));
       }
     },
-    [gateway, setStatus, setAssemblies],
+    [generateViable, setStatus, setAssemblies],
   );
 
   // Nuevo SVG: parsear (hilo principal) y generar.
@@ -66,11 +81,19 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svgSource]);
 
-  // Cambios de parámetros: regenerar con debounce.
+  // Cambios de parámetros: regenerar con debounce. Si el ajuste automático ya
+  // generó con esta misma configuración, no se repite el trabajo.
   const debouncedSettings = useDebouncedValue(settings, 250);
   useEffect(() => {
-    const contours = useProjectStore.getState().contours;
-    if (contours.length > 0) void generate(contours, debouncedSettings);
+    const state = useProjectStore.getState();
+    if (state.contours.length === 0) return;
+    if (
+      state.geometrySettings &&
+      settingsValuesEqual(state.geometrySettings, debouncedSettings.toJSON())
+    ) {
+      return;
+    }
+    void generate(state.contours, debouncedSettings);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSettings]);
 }

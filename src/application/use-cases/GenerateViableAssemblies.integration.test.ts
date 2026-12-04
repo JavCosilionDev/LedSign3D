@@ -1,0 +1,77 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeAll } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { GenerateViableAssemblies } from "./GenerateViableAssemblies";
+import { BuildAssembliesFromContours } from "./BuildAssembliesFromContours";
+import { SvgParser } from "../../infrastructure/svg-parser/SvgParser";
+import { ManifoldEngine } from "../../infrastructure/geometry/manifoldEngine";
+import { CavalierContoursOffsetService } from "../../infrastructure/geometry/cavalierContoursOffsetService";
+import { GeometryPipeline } from "../../infrastructure/geometry/GeometryPipeline";
+import { GeometryBuilderService } from "../../infrastructure/geometry/GeometryBuilderService";
+import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
+import { isWatertight } from "../../domain/value-objects/MeshValidation";
+import { assemblyParts } from "../../domain/entities/Assembly";
+import type { Assembly } from "../../domain/entities/Assembly";
+
+function fixture(name: string): string {
+  return readFileSync(resolve("src/test/svg", name), "utf-8");
+}
+
+function expectWatertight(assemblies: readonly Assembly[]): void {
+  expect(assemblies.length).toBeGreaterThan(0);
+  for (const assembly of assemblies) {
+    const parts = assemblyParts(assembly);
+    expect(parts).toHaveLength(3);
+    for (const part of parts) {
+      expect(part.mesh).toBeDefined();
+      expect(isWatertight(part.mesh!)).toBe(true);
+    }
+  }
+}
+
+describe("GenerateViableAssemblies con SVG de figuras solapadas", () => {
+  const parser = new SvgParser();
+  const buildAssemblies = new BuildAssembliesFromContours({
+    builder: new GeometryBuilderService(
+      new GeometryPipeline(new CavalierContoursOffsetService(), new ManifoldEngine()),
+    ),
+  });
+  const useCase = new GenerateViableAssemblies({
+    gateway: {
+      generateAssemblies: (contours, settings) => buildAssemblies.execute(contours, settings),
+    },
+  });
+
+  beforeAll(async () => {
+    await ManifoldEngine.init();
+  });
+
+  function contoursOf(name: string) {
+    return parser.parse(fixture(name));
+  }
+
+  it("car-front.svg a 100 mm es viable y no se ajusta", async () => {
+    const result = await useCase.execute(contoursOf("car-front.svg"), ProjectSettings.create());
+
+    expect(result.autoAdjusted).toBe(false);
+    expect(result.settings.get("svgMaxDimension")).toBe(100);
+    expectWatertight(result.assemblies);
+  }, 30_000);
+
+  it("flask-fill.svg a 100 mm es viable y no se ajusta", async () => {
+    const result = await useCase.execute(contoursOf("flask-fill.svg"), ProjectSettings.create());
+
+    expect(result.autoAdjusted).toBe(false);
+    expect(result.settings.get("svgMaxDimension")).toBe(100);
+    expectWatertight(result.assemblies);
+  }, 30_000);
+
+  it("hechoMX.svg sube de 100 a 400 mm y genera piezas cerradas", async () => {
+    const result = await useCase.execute(contoursOf("hechoMX.svg"), ProjectSettings.create());
+
+    expect(result.autoAdjusted).toBe(true);
+    expect(result.settings.get("svgMaxDimension")).toBe(400);
+    expectWatertight(result.assemblies);
+  }, 90_000);
+});

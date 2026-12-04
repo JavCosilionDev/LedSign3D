@@ -8,7 +8,7 @@ const SVG_MAX_DIMENSION = "svgMaxDimension" as const;
 
 /**
  * Grupo "Configurar SVG": ajusta el tamaño máximo del letrero (dimensión más
- * larga del bounding box escalado, mínimo 50 mm) y muestra las dimensiones
+ * larga del bounding box escalado, mínimo 100 mm) y muestra las dimensiones
  * resultantes en tiempo real.
  */
 export function SvgSettingsPanel() {

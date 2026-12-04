@@ -22,8 +22,9 @@ tres piezas con encastres tipo "click":
 - Límites de entrada para SVG adversariales (elementos, vértices, profundidad y
   comandos por path) con mensajes claros.
 - **Configurar SVG**: ajusta el tamaño máximo del letrero (dimensión más larga,
-  mínimo 50 mm). Un SVG pequeño se escala automáticamente para ser imprimible y
-  el tamaño resultante se muestra en tiempo real.
+  mínimo 100 mm). Un SVG pequeño se escala automáticamente para ser imprimible;
+  si las figuras quedan demasiado próximas, el tamaño sube solo hasta obtener
+  piezas cerradas. El tamaño resultante se muestra en tiempo real.
 - **13 parámetros editables** (espesores, alturas, tolerancias y holgura) con
   valores por defecto y advertencias de consistencia geométrica.
 - **Vista 3D en tiempo real** (Three.js + OrbitControls) del ensamblaje completo,

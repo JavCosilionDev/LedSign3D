@@ -94,14 +94,24 @@ test.describe("LEDSign3D e2e", () => {
     );
   });
 
-  test("un SVG pequeño se escala automáticamente al mínimo de 50 mm", async ({ page }) => {
+  test("un SVG pequeño se escala automáticamente al mínimo de 100 mm", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Configurar SVG")).toBeVisible();
     await loadSvg(page, "rect.svg", SMALL_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
-    await expect(page.locator(".svg-size-info")).toContainText("Ancho: 50 mm");
-    await expect(page.locator(".svg-size-info")).toContainText("Alto: 50 mm");
+    await expect(page.locator(".svg-size-info")).toContainText("Ancho: 100 mm");
+    await expect(page.locator(".svg-size-info")).toContainText("Alto: 100 mm");
+  });
+
+  test("genera figuras próximas al mínimo de 100 mm sin errores", async ({ page }) => {
+    await page.goto("/");
+    const svg = await readFile("src/test/svg/car-front.svg", "utf-8");
+    await loadSvg(page, "car-front.svg", svg);
+    await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+
+    await expect(page.getByLabel("Tamaño máximo (valor)")).toHaveValue("100");
+    await expect(page.locator(".svg-size-info")).toContainText("Ancho: 100 mm");
   });
 
   test("cambiar un parámetro regenera el modelo sin errores", async ({ page }) => {

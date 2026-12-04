@@ -1,0 +1,70 @@
+import { describe, it, expect } from "vitest";
+import type { Mesh3D } from "../ports/IGeometryEngine";
+import type { Assembly } from "../entities/Assembly";
+import type { PartType } from "../entities/Part";
+import { areAssembliesViable, nextViableSvgSize } from "./SvgViability";
+
+function tetrahedron(): Mesh3D {
+  return {
+    vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]),
+    triangles: new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]),
+    volume: 1 / 6,
+    triangleCount: 4,
+  };
+}
+
+function openTetrahedron(): Mesh3D {
+  const mesh = tetrahedron();
+  return { ...mesh, triangles: mesh.triangles.slice(0, 9), triangleCount: 3 };
+}
+
+function part(type: PartType, mesh: Mesh3D) {
+  return { type, contourId: "c1", mesh };
+}
+
+function assembly(options: { base?: Mesh3D; omitTapa?: boolean } = {}): Assembly {
+  return {
+    contourId: "c1",
+    base: part("base", options.base ?? tetrahedron()),
+    tapa: options.omitTapa ? undefined : part("tapa", tetrahedron()),
+    panelDifusor: part("panel-difusor", tetrahedron()),
+  };
+}
+
+describe("areAssembliesViable", () => {
+  it("acepta tres piezas cerradas por contorno", () => {
+    expect(areAssembliesViable([assembly(), assembly()])).toBe(true);
+  });
+
+  it("rechaza un contorno sin todas las piezas", () => {
+    expect(areAssembliesViable([assembly({ omitTapa: true })])).toBe(false);
+  });
+
+  it("rechaza una pieza abierta", () => {
+    expect(areAssembliesViable([assembly({ base: openTetrahedron() })])).toBe(false);
+  });
+
+  it("rechaza una lista vacía", () => {
+    expect(areAssembliesViable([])).toBe(false);
+  });
+});
+
+describe("nextViableSvgSize", () => {
+  it("avanza por la escalera de tamaños candidatos", () => {
+    expect(nextViableSvgSize(100)).toBe(125);
+    expect(nextViableSvgSize(125)).toBe(150);
+    expect(nextViableSvgSize(150)).toBe(200);
+    expect(nextViableSvgSize(200)).toBe(250);
+    expect(nextViableSvgSize(300)).toBe(400);
+  });
+
+  it("redondea hacia el siguiente candidato desde un valor intermedio", () => {
+    expect(nextViableSvgSize(110)).toBe(125);
+    expect(nextViableSvgSize(149)).toBe(150);
+  });
+
+  it("devuelve null al alcanzar el máximo del parámetro", () => {
+    expect(nextViableSvgSize(1000)).toBeNull();
+    expect(nextViableSvgSize(1200)).toBeNull();
+  });
+});

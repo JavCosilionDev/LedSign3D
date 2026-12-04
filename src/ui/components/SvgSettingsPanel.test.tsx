@@ -34,12 +34,12 @@ describe("SvgSettingsPanel", () => {
     expect(screen.getByText(/Carga un SVG/)).toBeInTheDocument();
   });
 
-  it("muestra las dimensiones escaladas a 50 mm para un SVG pequeño", () => {
+  it("muestra las dimensiones escaladas a 100 mm para un SVG pequeño", () => {
     useProjectStore.setState({ contours: [RECT_10] });
     render(<SvgSettingsPanel />);
-    expect(screen.getByRole("status").textContent).toContain("Ancho: 50 mm");
-    expect(screen.getByRole("status").textContent).toContain("Alto: 50 mm");
-    expect(screen.getByRole("status").textContent).toContain("×5.00");
+    expect(screen.getByRole("status").textContent).toContain("Ancho: 100 mm");
+    expect(screen.getByRole("status").textContent).toContain("Alto: 100 mm");
+    expect(screen.getByRole("status").textContent).toContain("×10.00");
   });
 
   it("cambiar el tamaño máximo actualiza las dimensiones mostradas", () => {
@@ -47,19 +47,19 @@ describe("SvgSettingsPanel", () => {
     render(<SvgSettingsPanel />);
 
     const slider = screen.getByLabelText("Tamaño máximo") as HTMLInputElement;
-    fireEvent.change(slider, { target: { value: "100" } });
+    fireEvent.change(slider, { target: { value: "200" } });
 
-    expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(100);
-    expect(screen.getByRole("status").textContent).toContain("Ancho: 100 mm");
+    expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(200);
+    expect(screen.getByRole("status").textContent).toContain("Ancho: 200 mm");
   });
 
-  it("acota automáticamente a 50 mm si se introduce un valor menor", () => {
+  it("acota automáticamente a 100 mm si se introduce un valor menor", () => {
     useProjectStore.setState({ contours: [RECT_10] });
     render(<SvgSettingsPanel />);
 
     const number = screen.getByLabelText("Tamaño máximo (valor)") as HTMLInputElement;
     fireEvent.change(number, { target: { value: "10" } });
 
-    expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(50);
+    expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(100);
   });
 });
