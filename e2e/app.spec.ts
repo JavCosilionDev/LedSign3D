@@ -62,6 +62,38 @@ test.describe("LEDSign3D e2e", () => {
     await expect(assembled).toHaveAttribute("aria-pressed", "true");
   });
 
+  test("controla proyección, aristas, pieza y sección", async ({ page }) => {
+    await page.goto("/");
+    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+
+    const perspective = page.getByRole("button", { name: "Perspectiva", exact: true });
+    const orthographic = page.getByRole("button", { name: "Ortográfica", exact: true });
+    await expect(perspective).toHaveAttribute("aria-pressed", "true");
+    await orthographic.click();
+    await expect(orthographic).toHaveAttribute("aria-pressed", "true");
+
+    const edges = page.getByRole("button", { name: "Aristas", exact: true });
+    await expect(edges).toHaveAttribute("aria-pressed", "true");
+    await edges.click();
+    await expect(edges).toHaveAttribute("aria-pressed", "false");
+
+    await page.getByLabel("Pieza", { exact: true }).selectOption("tapa");
+    await expect(page.getByLabel("Pieza", { exact: true })).toHaveValue("tapa");
+
+    await page.getByRole("button", { name: "Sección", exact: true }).click();
+    const slider = page.getByLabel("Plano de sección");
+    await expect(slider).toBeVisible();
+    await slider.focus();
+    await slider.press("ArrowRight");
+    await expect(slider).toHaveValue("51");
+    await page.getByRole("button", { name: "X", exact: true }).click();
+    await expect(page.getByRole("button", { name: "X", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   test("un SVG pequeño se escala automáticamente al mínimo de 50 mm", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Configurar SVG")).toBeVisible();
