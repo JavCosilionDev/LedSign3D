@@ -10,8 +10,12 @@ interface PendingGeneration {
   readonly reject: (err: Error) => void;
 }
 
-/** Tiempo máximo de una generación antes de descartar el worker y limpiar la cola. */
-export const DEFAULT_GENERATION_TIMEOUT_MS = 30_000;
+/**
+ * Tiempo máximo de una generación antes de descartar el worker y limpiar la
+ * cola. Los SVG con muchas formas o paredes estrechas pueden tardar bastante;
+ * 120 s deja margen sin bloquear indefinidamente la UI.
+ */
+export const DEFAULT_GENERATION_TIMEOUT_MS = 120_000;
 
 /**
  * Implementación de IGeometryGateway mediante un Web Worker de módulo.
@@ -105,7 +109,9 @@ export class GeometryWorkerGateway implements IGeometryGateway {
 
   private onTimeout(): void {
     this.timeout = null;
-    const message = `La generación de geometría superó el límite de ${this.timeoutMs} ms`;
+    const limit =
+      this.timeoutMs >= 1000 ? `${Math.round(this.timeoutMs / 1000)} s` : `${this.timeoutMs} ms`;
+    const message = `La generación de geometría superó el límite de ${limit}`;
     this.worker?.terminate();
     this.worker = null;
     this.inFlightId = null;

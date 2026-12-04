@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
-import { GeometryWorkerGateway } from "./GeometryWorkerGateway";
+import { DEFAULT_GENERATION_TIMEOUT_MS, GeometryWorkerGateway } from "./GeometryWorkerGateway";
 import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 import type { Contour } from "../../domain/entities/Contour";
 import type { Assembly } from "../../domain/entities/Assembly";
@@ -54,6 +54,10 @@ describe("GeometryWorkerGateway", () => {
 
   it("no crea el worker hasta la primera generación", () => {
     expect(worker.posted).toHaveLength(0);
+  });
+
+  it("usa un límite amplio para geometrías complejas", () => {
+    expect(DEFAULT_GENERATION_TIMEOUT_MS).toBeGreaterThanOrEqual(120_000);
   });
 
   it("envía la solicitud de generación con la configuración serializada", () => {

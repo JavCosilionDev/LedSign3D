@@ -470,6 +470,21 @@ textarea {
   }
 }
 
+.generation-notice {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  color: var(--warning);
+  background: rgba(245, 184, 76, 0.08);
+  border: 1px solid rgba(245, 184, 76, 0.35);
+  border-radius: 999px;
+  padding: 3px 10px;
+  max-width: 45vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .error-box {
   margin-top: 8px;
   background: rgba(255, 92, 92, 0.08);

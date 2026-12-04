@@ -40,6 +40,7 @@ describe("useProjectStore", () => {
       assemblies: [],
       geometrySettings: null,
       error: null,
+      slowGeneration: false,
     });
   });
 
@@ -62,16 +63,32 @@ describe("useProjectStore", () => {
     expect(s.error).toBeNull();
   });
 
+  it("setSlowGeneration activa y desactiva el aviso de generación lenta", () => {
+    useProjectStore.getState().setSlowGeneration(true);
+    expect(useProjectStore.getState().slowGeneration).toBe(true);
+
+    useProjectStore.getState().setStatus("ready");
+    expect(useProjectStore.getState().slowGeneration).toBe(false);
+  });
+
+  it("setSvgSource limpia el aviso de generación lenta", () => {
+    useProjectStore.getState().setSlowGeneration(true);
+    useProjectStore.getState().setSvgSource("<svg/>", "a.svg");
+    expect(useProjectStore.getState().slowGeneration).toBe(false);
+  });
+
   it("clear reinicia todo el estado", () => {
     useProjectStore.getState().setSvgSource("<svg/>", "a.svg");
     useProjectStore
       .getState()
       .setAssemblies([{ contourId: "c0" }], ProjectSettings.create().toJSON());
+    useProjectStore.getState().setSlowGeneration(true);
     useProjectStore.getState().clear();
     const s = useProjectStore.getState();
     expect(s.status).toBe("empty");
     expect(s.svgSource).toBeNull();
     expect(s.assemblies).toHaveLength(0);
     expect(s.geometrySettings).toBeNull();
+    expect(s.slowGeneration).toBe(false);
   });
 });

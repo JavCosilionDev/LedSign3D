@@ -10,6 +10,9 @@ import { SvgSanitizer } from "../../infrastructure/svg-parser/SvgSanitizer";
 import { useProjectStore } from "./projectStore";
 import { useSettingsStore } from "./settingsStore";
 
+/** Tiempo tras el cual se avisa de que la generación está tardando. */
+export const SLOW_GENERATION_NOTICE_MS = 10_000;
+
 /**
  * Orquesta el flujo de generación del modelo:
  *  1. Al cargar un SVG → sanitiza y parsea en el hilo principal → contornos.
@@ -37,6 +40,11 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
     async (contours: readonly Contour[], config: ProjectSettings) => {
       const requestId = ++requestIdRef.current;
       setStatus("generating");
+      const slowTimer = setTimeout(() => {
+        if (requestId === requestIdRef.current) {
+          useProjectStore.getState().setSlowGeneration(true);
+        }
+      }, SLOW_GENERATION_NOTICE_MS);
       try {
         // Escalar y validar en el hilo principal evita reenviar el SVG al
         // cambiar solo el tamaño. Si las piezas no son cerradas, el caso de
@@ -59,6 +67,11 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         setStatus("error", toErrorMessage(err));
+      } finally {
+        clearTimeout(slowTimer);
+        if (requestId === requestIdRef.current) {
+          useProjectStore.getState().setSlowGeneration(false);
+        }
       }
     },
     [generateViable, setStatus, setAssemblies],

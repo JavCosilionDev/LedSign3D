@@ -4,6 +4,7 @@ import { SvgPreview2D } from "./components/SvgPreview2D";
 import { SvgSettingsPanel } from "./components/SvgSettingsPanel";
 import { ParameterPanel } from "./components/ParameterPanel";
 import { ExportPanel } from "./components/ExportPanel";
+import { GenerationNotice } from "./components/GenerationNotice";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Viewer } from "./three-viewer/Viewer";
 import { GeometryWorkerGateway } from "../infrastructure/workers/GeometryWorkerGateway";
@@ -52,6 +53,7 @@ export function App() {
         <h1>LEDSign3D</h1>
         <span className="subtitle">SVG → letrero LED 3D</span>
         <span style={{ flex: 1 }} />
+        <GenerationNotice />
         <span className={`status-badge ${STATUS_CLASS[status]}`}>{STATUS_LABEL[status]}</span>
       </header>
       <div className="app-body">

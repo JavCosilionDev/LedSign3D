@@ -20,11 +20,14 @@ interface ProjectState {
   geometrySettings: ProjectSettingsValues | null;
   /** Mensaje de error si status === "error". */
   error: string | null;
+  /** `true` mientras una generación tarda más de lo habitual. */
+  slowGeneration: boolean;
 
   setSvgSource: (svg: string, fileName: string) => void;
   setStatus: (status: ProjectStatus, error?: string) => void;
   setContours: (contours: Contour[]) => void;
   setAssemblies: (assemblies: Assembly[], settings: ProjectSettingsValues) => void;
+  setSlowGeneration: (value: boolean) => void;
   clear: () => void;
 }
 
@@ -36,6 +39,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
   assemblies: [],
   geometrySettings: null,
   error: null,
+  slowGeneration: false,
 
   setSvgSource: (svgSource, fileName) =>
     set({
@@ -46,9 +50,10 @@ export const useProjectStore = create<ProjectState>((set) => ({
       assemblies: [],
       geometrySettings: null,
       error: null,
+      slowGeneration: false,
     }),
 
-  setStatus: (status, error) => set({ status, error: error ?? null }),
+  setStatus: (status, error) => set({ status, error: error ?? null, slowGeneration: false }),
 
   setContours: (contours) =>
     set((state) => ({
@@ -66,7 +71,10 @@ export const useProjectStore = create<ProjectState>((set) => ({
       geometrySettings: settings,
       status: assemblies.length > 0 ? "ready" : "error",
       error: assemblies.length > 0 ? null : "No se generaron piezas para el SVG",
+      slowGeneration: false,
     }),
+
+  setSlowGeneration: (slowGeneration) => set({ slowGeneration }),
 
   clear: () =>
     set({
@@ -77,5 +85,6 @@ export const useProjectStore = create<ProjectState>((set) => ({
       assemblies: [],
       geometrySettings: null,
       error: null,
+      slowGeneration: false,
     }),
 }));

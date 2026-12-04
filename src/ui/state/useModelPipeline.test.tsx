@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useModelPipeline } from "./useModelPipeline";
+import { SLOW_GENERATION_NOTICE_MS, useModelPipeline } from "./useModelPipeline";
 import { useProjectStore } from "./projectStore";
 import { useSettingsStore } from "./settingsStore";
 import type { IGeometryGateway } from "../../application/ports/IGeometryGateway";
@@ -88,6 +88,7 @@ function resetStores(): void {
     assemblies: [],
     geometrySettings: null,
     error: null,
+    slowGeneration: false,
   });
   useSettingsStore.setState({ settings: useSettingsStore.getState().settings.reset() });
 }
@@ -147,6 +148,34 @@ describe("useModelPipeline", () => {
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
     expect(gateway.calls).toEqual([100, 125]);
+  });
+
+  it("avisa cuando la generación tarda más de lo habitual", async () => {
+    vi.useFakeTimers();
+    const gateway = new DeferredGateway();
+    renderHook(() => useModelPipeline(gateway));
+
+    await act(async () => {
+      useProjectStore
+        .getState()
+        .setSvgSource(
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
+          "a.svg",
+        );
+    });
+    expect(gateway.calls).toHaveLength(1);
+    expect(useProjectStore.getState().slowGeneration).toBe(false);
+
+    await act(async () => {
+      vi.advanceTimersByTime(SLOW_GENERATION_NOTICE_MS + 1);
+    });
+    expect(useProjectStore.getState().slowGeneration).toBe(true);
+
+    await act(async () => {
+      gateway.resolve(0, [assemblyWithMeshes("c1", true)]);
+    });
+    expect(useProjectStore.getState().slowGeneration).toBe(false);
+    expect(useProjectStore.getState().status).toBe("ready");
   });
 
   it("cambiar el tamaño máximo del SVG regenera con la nueva escala", async () => {
