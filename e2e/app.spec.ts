@@ -13,6 +13,20 @@ async function loadSvg(page: Page, name: string, svg: string): Promise<void> {
 
 const ready = (page: Page) => page.locator(".status-badge").filter({ hasText: "Listo" });
 const error = (page: Page) => page.locator(".status-badge").filter({ hasText: "Error" });
+const generateButton = (page: Page) => page.getByRole("button", { name: "Generar", exact: true });
+
+/** La generación es manual: carga el SVG y pulsa Generar. */
+async function loadAndGenerate(page: Page, name: string, svg: string): Promise<void> {
+  await loadSvg(page, name, svg);
+  await generateButton(page).click();
+}
+
+/** Pulsa Generar y espera a que termine la regeneración en curso. */
+async function regenerate(page: Page): Promise<void> {
+  await generateButton(page).click();
+  await expect(page.locator(".status-badge")).toContainText("Generando", { timeout: 5_000 });
+  await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+}
 
 test.describe("LEDSign3D e2e", () => {
   test("carga la app en estado vacío", async ({ page }) => {
@@ -20,6 +34,7 @@ test.describe("LEDSign3D e2e", () => {
     await expect(page.getByRole("heading", { name: "LEDSign3D" })).toBeVisible();
     await expect(page.getByText("Sin proyecto")).toBeVisible();
     await expect(page.getByRole("button", { name: /exportar zip/i })).toBeDisabled();
+    await expect(generateButton(page)).toBeDisabled();
   });
 
   test("no realiza peticiones a recursos externos", async ({ page }) => {
@@ -41,16 +56,16 @@ test.describe("LEDSign3D e2e", () => {
     expect(externalRequests).toEqual([]);
   });
 
-  test("carga un SVG y muestra el ensamblaje 3D", async ({ page }) => {
+  test("carga un SVG y muestra el ensamblaje 3D tras pulsar Generar", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(".viewer-canvas canvas")).toBeVisible();
   });
 
   test("alterna entre vista ensamblada y explosionada", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
     const assembled = page.getByRole("button", { name: "Ensamblado", exact: true });
@@ -64,7 +79,7 @@ test.describe("LEDSign3D e2e", () => {
 
   test("controla proyección, aristas, pieza y sección", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
     const perspective = page.getByRole("button", { name: "Perspectiva", exact: true });
@@ -97,7 +112,7 @@ test.describe("LEDSign3D e2e", () => {
   test("un SVG pequeño se escala automáticamente al mínimo de 100 mm", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Configurar SVG")).toBeVisible();
-    await loadSvg(page, "rect.svg", SMALL_SVG);
+    await loadAndGenerate(page, "rect.svg", SMALL_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
     await expect(page.locator(".svg-size-info")).toContainText("Ancho: 100 mm");
@@ -107,26 +122,28 @@ test.describe("LEDSign3D e2e", () => {
   test("genera figuras próximas al mínimo de 100 mm sin errores", async ({ page }) => {
     await page.goto("/");
     const svg = await readFile("src/test/svg/car-front.svg", "utf-8");
-    await loadSvg(page, "car-front.svg", svg);
+    await loadAndGenerate(page, "car-front.svg", svg);
     await expect(ready(page)).toBeVisible({ timeout: 60_000 });
 
     await expect(page.getByLabel("Tamaño máximo (valor)")).toHaveValue("100");
     await expect(page.locator(".svg-size-info")).toContainText("Ancho: 100 mm");
   });
 
-  test("cambiar un parámetro regenera el modelo sin errores", async ({ page }) => {
+  test("un cambio de parámetro no genera solo; Generar lo aplica sin errores", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
+    // Cambiar la holgura no regenera: el modelo queda pendiente hasta Generar.
     await page.getByLabel("Holgura (valor)").fill("1");
-    await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".status-badge")).toContainText("Listo");
+    await regenerate(page);
     await expect(error(page)).toHaveCount(0);
   });
 
   test("exporta un ZIP con nombres y STL binarios válidos", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
     const [download] = await Promise.all([
@@ -176,8 +193,11 @@ test.describe("LEDSign3D e2e", () => {
     const svg = await readFile("src/test/svg/Grand_Theft_Auto.svg", "utf-8");
     await loadSvg(page, "Grand_Theft_Auto.svg", svg);
 
-    await expect(page.locator(".status-badge")).toContainText("Generando", { timeout: 5_000 });
-    await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+    // Cargar no genera ni toca el tamaño: queda pendiente a la espera de Generar.
+    await expect(page.locator(".status-badge")).toContainText("Pendiente", { timeout: 5_000 });
+    await expect(page.getByLabel("Tamaño máximo (valor)")).toHaveValue("245");
+
+    await regenerate(page);
     await expect(error(page)).toHaveCount(0);
 
     // Regresión: el tamaño elegido (245) no debe saltar a 250 ni a 400.
@@ -200,13 +220,13 @@ test.describe("LEDSign3D e2e", () => {
 
   test("sostiene regeneraciones repetidas sin errores", async ({ page }) => {
     await page.goto("/");
-    await loadSvg(page, "corazon.svg", HEART_SVG);
+    await loadAndGenerate(page, "corazon.svg", HEART_SVG);
     await expect(ready(page)).toBeVisible({ timeout: 30_000 });
 
     const holgura = page.getByLabel("Holgura (valor)");
     for (let i = 0; i < 8; i++) {
       await holgura.fill(String(0.4 + i * 0.1));
-      await expect(ready(page)).toBeVisible({ timeout: 30_000 });
+      await regenerate(page);
     }
     await expect(error(page)).toHaveCount(0);
   });
@@ -222,7 +242,7 @@ test.describe("LEDSign3D e2e", () => {
     await page.goto("/");
     const svg = gridSvg(24);
     const start = Date.now();
-    await loadSvg(page, "grid.svg", svg);
+    await loadAndGenerate(page, "grid.svg", svg);
     await expect(ready(page)).toBeVisible({ timeout: 60_000 });
     const elapsed = Date.now() - start;
 

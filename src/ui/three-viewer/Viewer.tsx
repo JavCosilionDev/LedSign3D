@@ -276,6 +276,15 @@ export function Viewer() {
           </p>
         </div>
       )}
+      {webglAvailable && status === "parsed" && (
+        <div className="viewer-overlay">
+          <div className="icon">✨</div>
+          <p>
+            <strong>SVG listo</strong>
+          </p>
+          <p className="hint">Pulsa «Generar» para crear la base, la tapa y el panel difusor.</p>
+        </div>
+      )}
       {webglAvailable && status === "generating" && (
         <div className="viewer-overlay">
           <div className="spinner" aria-label="Generando modelo" />

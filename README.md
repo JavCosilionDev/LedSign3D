@@ -22,9 +22,11 @@ tres piezas con encastres tipo "click":
 - Límites de entrada para SVG adversariales (elementos, vértices, profundidad y
   comandos por path) con mensajes claros.
 - **Configurar SVG**: ajusta el tamaño máximo del letrero (dimensión más larga,
-  mínimo 100 mm). Un SVG pequeño se escala automáticamente para ser imprimible;
-  si las figuras quedan demasiado próximas, el tamaño sube solo hasta obtener
-  piezas cerradas. El tamaño resultante se muestra en tiempo real.
+  mínimo 100 mm). Un SVG pequeño se escala automáticamente para ser imprimible,
+  pero el tamaño elegido nunca se modifica en silencio. El tamaño resultante se
+  muestra en tiempo real.
+- **Generación manual**: carga el SVG, ajusta los parámetros y pulsa **Generar**.
+  Ni cargar el SVG ni cambiar parámetros regeneran el modelo por su cuenta.
 - **13 parámetros editables** (espesores, alturas, tolerancias y holgura) con
   valores por defecto y advertencias de consistencia geométrica.
 - **Vista 3D en tiempo real** (Three.js + OrbitControls) del ensamblaje completo,
@@ -54,9 +56,9 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:5173`, arrastra un SVG monocromático y ajusta los
-parámetros. La vista 3D se actualiza en tiempo real; pulsa **Exportar ZIP** para
-descargar los STL organizados.
+Abre `http://localhost:5173`, arrastra un SVG monocromático, ajusta los
+parámetros y pulsa **Generar** para crear el modelo. La vista 3D se actualiza al
+generar; después pulsa **Exportar ZIP** para descargar los STL organizados.
 
 ## Desarrollo
 

@@ -3,8 +3,13 @@ import type { Contour } from "../../domain/entities/Contour";
 import type { Assembly } from "../../domain/entities/Assembly";
 import type { ProjectSettingsValues } from "../../domain/value-objects/ProjectSettings";
 
-/** Estado del proyecto según el ciclo de vida del SVG. */
-export type ProjectStatus = "empty" | "parsing" | "generating" | "ready" | "error";
+/**
+ * Estado del proyecto según el ciclo de vida del SVG.
+ *
+ * `parsed`: el SVG se ha procesado y hay contornos listos, pero la geometría
+ * todavía no se ha generado (la generación es manual).
+ */
+export type ProjectStatus = "empty" | "parsing" | "parsed" | "generating" | "ready" | "error";
 
 interface ProjectState {
   status: ProjectStatus;

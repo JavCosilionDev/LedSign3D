@@ -3,6 +3,7 @@ import { FileDrop } from "./components/FileDrop";
 import { SvgPreview2D } from "./components/SvgPreview2D";
 import { SvgSettingsPanel } from "./components/SvgSettingsPanel";
 import { ParameterPanel } from "./components/ParameterPanel";
+import { GeneratePanel } from "./components/GeneratePanel";
 import { ExportPanel } from "./components/ExportPanel";
 import { GenerationNotice } from "./components/GenerationNotice";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -18,6 +19,7 @@ import "./styles.css";
 const STATUS_CLASS: Record<ProjectStatus, string> = {
   empty: "",
   parsing: "parsing",
+  parsed: "parsed",
   generating: "generating",
   ready: "ready",
   error: "error",
@@ -26,6 +28,7 @@ const STATUS_CLASS: Record<ProjectStatus, string> = {
 const STATUS_LABEL: Record<ProjectStatus, string> = {
   empty: "Sin proyecto",
   parsing: "Procesando",
+  parsed: "Pendiente",
   generating: "Generando",
   ready: "Listo",
   error: "Error",
@@ -40,7 +43,7 @@ export function App() {
 
   const gateway = useMemo(() => new GeometryWorkerGateway(), []);
   useEffect(() => () => gateway.dispose(), [gateway]);
-  useModelPipeline(gateway);
+  const { generateNow } = useModelPipeline(gateway);
 
   const exporter = useMemo(
     () => new ExportStlZip({ stl: new StlExporter(), zip: new JsZipZipExporter() }),
@@ -62,6 +65,7 @@ export function App() {
           <SvgPreview2D />
           <SvgSettingsPanel />
           <ParameterPanel />
+          <GeneratePanel onGenerate={generateNow} />
           <ExportPanel exporter={exporter} />
         </aside>
         <ErrorBoundary>

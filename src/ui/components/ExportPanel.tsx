@@ -23,7 +23,7 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
   const [error, setError] = useState<string | null>(null);
 
   // No exportar mientras la configuración visible no coincida con la que
-  // produjo las mallas (por ejemplo, durante el debounce de un slider).
+  // produjo las mallas (la generación es manual).
   const geometryMatches =
     geometrySettings !== null && settingsValuesEqual(geometrySettings, currentSettings.toJSON());
   const canExport = status === "ready" && assemblies.length > 0 && geometryMatches && !exporting;
@@ -76,7 +76,9 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
         instrucciones.
       </div>
       {!geometryMatches && assemblies.length > 0 && (
-        <div className="export-hint">Esperando a que el modelo termine de actualizarse…</div>
+        <div className="export-hint">
+          La configuración cambió. Pulsa Generar para actualizar el modelo.
+        </div>
       )}
       {error && <div className="error-box">{error}</div>}
     </section>

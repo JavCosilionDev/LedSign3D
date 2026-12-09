@@ -483,6 +483,11 @@ textarea {
   border-color: rgba(255, 92, 92, 0.4);
 }
 
+.status-badge.parsed {
+  color: var(--accent);
+  border-color: rgba(79, 140, 255, 0.4);
+}
+
 .status-badge.parsing,
 .status-badge.generating {
   color: var(--warning);
@@ -543,6 +548,38 @@ textarea {
 .reset-btn:hover {
   color: var(--text);
   border-color: var(--text-muted);
+}
+
+/* Generar */
+.generate-btn {
+  width: 100%;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: #0b1020;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.generate-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.generate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.generate-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
 }
 
 /* Export */
