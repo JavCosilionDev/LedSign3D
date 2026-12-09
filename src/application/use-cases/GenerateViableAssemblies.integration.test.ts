@@ -51,33 +51,32 @@ describe("GenerateViableAssemblies con SVG de figuras solapadas", () => {
     return parser.parse(fixture(name));
   }
 
-  it("car-front.svg a 100 mm es viable y no se ajusta", async () => {
+  it("car-front.svg a 100 mm es viable y conserva el tamaño", async () => {
     const result = await useCase.execute(contoursOf("car-front.svg"), ProjectSettings.create());
 
-    expect(result.autoAdjusted).toBe(false);
     expect(result.settings.get("svgMaxDimension")).toBe(100);
     expectWatertight(result.assemblies);
   }, 30_000);
 
-  it("flask-fill.svg a 100 mm es viable y no se ajusta", async () => {
+  it("flask-fill.svg a 100 mm es viable y conserva el tamaño", async () => {
     const result = await useCase.execute(contoursOf("flask-fill.svg"), ProjectSettings.create());
 
-    expect(result.autoAdjusted).toBe(false);
     expect(result.settings.get("svgMaxDimension")).toBe(100);
     expectWatertight(result.assemblies);
   }, 30_000);
 
-  it("hechoMX.svg sube de 100 a 400 mm y genera piezas cerradas", async () => {
-    const result = await useCase.execute(contoursOf("hechoMX.svg"), ProjectSettings.create());
+  it("hechoMX.svg a 400 mm genera piezas cerradas", async () => {
+    const settings = ProjectSettings.create().set("svgMaxDimension", 400);
+    const result = await useCase.execute(contoursOf("hechoMX.svg"), settings);
 
-    expect(result.autoAdjusted).toBe(true);
     expect(result.settings.get("svgMaxDimension")).toBe(400);
     expectWatertight(result.assemblies);
   }, 90_000);
 
-  it("Grand_Theft_Auto.svg en modo contorno a 255 mm genera piezas cerradas", async () => {
+  it("Grand_Theft_Auto.svg en modo contorno a 245 mm conserva el tamaño y genera piezas cerradas", async () => {
     const settings = ProjectSettings.create()
-      .set("svgMaxDimension", 255)
+      .set("svgMaxDimension", 245)
+      .set("camaImpresion", 255)
       .set("svgSoloBorde", 1)
       .set("alturaBordeDifusor", 1);
 
@@ -85,7 +84,21 @@ describe("GenerateViableAssemblies con SVG de figuras solapadas", () => {
 
     // El SVG trae un sliver de 0,6 mm que no debe tumbar la generación.
     expect(result.skippedContours).toBe(1);
-    expect(result.settings.get("svgMaxDimension")).toBeLessThanOrEqual(255);
+    // El tamaño elegido no se cambia nunca (ni a 250 ni a 400).
+    expect(result.settings.get("svgMaxDimension")).toBe(245);
+    expectWatertight(result.assemblies);
+  }, 180_000);
+
+  it("Grand_Theft_Auto.svg en modo contorno a 255 mm conserva el tamaño y genera piezas cerradas", async () => {
+    const settings = ProjectSettings.create()
+      .set("svgMaxDimension", 255)
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 1);
+
+    const result = await useCase.execute(contoursOf("Grand_Theft_Auto.svg"), settings);
+
+    expect(result.skippedContours).toBe(1);
+    expect(result.settings.get("svgMaxDimension")).toBe(255);
     expectWatertight(result.assemblies);
   }, 180_000);
 });

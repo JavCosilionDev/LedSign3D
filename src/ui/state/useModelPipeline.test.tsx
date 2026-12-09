@@ -124,7 +124,7 @@ describe("useModelPipeline", () => {
     );
   });
 
-  it("sube automáticamente el tamaño máximo cuando las piezas no son cerradas", async () => {
+  it("no cambia el tamaño elegido cuando las piezas no son cerradas; marca error", async () => {
     const gateway = new ViabilityGateway();
     renderHook(() => useModelPipeline(gateway));
 
@@ -137,18 +137,17 @@ describe("useModelPipeline", () => {
         );
     });
 
-    await waitFor(() =>
-      expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(125),
-    );
-    expect(gateway.calls).toEqual([100, 125]);
-    expect(useProjectStore.getState().status).toBe("ready");
-    expect(useProjectStore.getState().geometrySettings?.svgMaxDimension).toBe(125);
+    await waitFor(() => expect(useProjectStore.getState().status).toBe("error"));
+    // El tamaño es una elección del usuario: no se sube a 125 ni a ningún otro.
+    expect(useSettingsStore.getState().settings.get("svgMaxDimension")).toBe(100);
+    expect(gateway.calls).toEqual([100]);
+    expect(useProjectStore.getState().error).toMatch(/a 100 mm/i);
 
-    // La actualización del store no debe disparar otra generación.
+    // Un error no debe disparar regeneraciones en bucle.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
-    expect(gateway.calls).toEqual([100, 125]);
+    expect(gateway.calls).toEqual([100]);
   });
 
   it("avisa cuando la generación tarda más de lo habitual", async () => {

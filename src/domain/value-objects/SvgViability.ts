@@ -6,11 +6,12 @@ import { isWatertight } from "./MeshValidation";
 import { paramDefinition } from "./ProjectSettings";
 
 /**
- * Tamaños candidatos (mm) para buscar un letrero viable. La progresión empieza
- * en el mínimo y crece con saltos amplios para no encadenar demasiadas
- * generaciones cuando las figuras del SVG quedan muy próximas.
+ * Tamaños candidatos (mm) para sugerir un tamaño viable. La progresión empieza
+ * en el mínimo y crece con saltos amplios. Ya no se aplican automáticamente:
+ * solo se usan para proponer una alternativa cuando el tamaño elegido no
+ * genera piezas imprimibles.
  */
-const VIABILITY_CANDIDATES = [100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000] as const;
+const VIABILITY_CANDIDATES = [100, 125, 150, 200, 250, 255, 300, 400, 500, 600, 750, 1000] as const;
 
 const SVG_MAX_DIMENSION = paramDefinition("svgMaxDimension").max;
 
@@ -63,9 +64,16 @@ export function areAssembliesViable(assemblies: readonly Assembly[]): boolean {
 }
 
 /**
- * Siguiente tamaño candidato mayor que `current`. Devuelve `null` cuando ya no
- * queda ninguno dentro del rango del parámetro.
+ * Siguiente tamaño candidato mayor que `current`, sin superar `maxSize`.
+ * Devuelve `null` cuando ya no queda ninguno dentro del rango.
+ *
+ * Se usa para sugerir una alternativa al usuario; el tamaño solicitado nunca
+ * se modifica automáticamente.
  */
-export function nextViableSvgSize(current: number): number | null {
-  return VIABILITY_CANDIDATES.find((size) => size > current && size <= SVG_MAX_DIMENSION) ?? null;
+export function nextViableSvgSize(
+  current: number,
+  maxSize: number = SVG_MAX_DIMENSION,
+): number | null {
+  const limit = Math.min(maxSize, SVG_MAX_DIMENSION);
+  return VIABILITY_CANDIDATES.find((size) => size > current && size <= limit) ?? null;
 }

@@ -18,7 +18,7 @@ export const SLOW_GENERATION_NOTICE_MS = 10_000;
  *  1. Al cargar un SVG → sanitiza y parsea en el hilo principal → contornos.
  *  2. Escala los contornos (hilo principal) según "Configurar SVG".
  *  3. Envía los contornos escalados + parámetros al worker → ensamblajes.
- *     Si alguna pieza no es cerrada, sube el tamaño máximo automáticamente.
+ *     El tamaño elegido no se modifica nunca de forma automática.
  *  4. Ante cambios de parámetros → regenera (debounced 250 ms).
  */
 export function useModelPipeline(gateway: IGeometryGateway): void {
@@ -61,10 +61,8 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
         if (!settingsValuesEqual(current.toJSON(), config.toJSON())) return;
         setAssemblies(result.assemblies, result.settings.toJSON());
         useProjectStore.getState().setSkippedContours(result.skippedContours);
-        const effectiveSize = result.settings.get("svgMaxDimension");
-        if (effectiveSize !== config.get("svgMaxDimension")) {
-          useSettingsStore.getState().setParam("svgMaxDimension", effectiveSize);
-        }
+        // El tamaño máximo es una elección del usuario: se respeta siempre.
+        // Si el tamaño no fuera viable, el caso de uso habría lanzado error.
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         setStatus("error", toErrorMessage(err));

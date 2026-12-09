@@ -6,7 +6,7 @@ import type {
   OffsetDirection,
 } from "../../domain/ports/IOffsetService";
 import type { Polygon2D } from "../../domain/value-objects/Polygon2D";
-import { signedArea } from "../../domain/value-objects/GeometryUtils";
+import { hasSelfIntersection, signedArea } from "../../domain/value-objects/GeometryUtils";
 
 /**
  * Corrimientos mínimos para reintentar un offset degenerado. Algunos
@@ -142,11 +142,15 @@ export class GeometryPipeline {
 }
 
 /**
- * Un inset de un único bucle es válido si no aumenta el área. Con varios
- * bucles el resultado puede ser una banda dividida o un anillo y la
- * comprobación deja de ser fiable. Los outsets no se validan por área: en
- * formas cóncavas el offset puede resolver el estrechamiento con un área algo
- * menor sin ser degenerado.
+ * Un offset es válido si:
+ *  - produce al menos un bucle,
+ *  - ningún bucle se cruza a sí mismo (un cruce genera paredes atravesadas),
+ *  - y un inset de un solo bucle no aumenta el área.
+ *
+ * Con varios bucles el resultado puede ser una banda dividida o un anillo; la
+ * comprobación de área deja de ser fiable. Los outsets no se validan por área:
+ * en formas cóncavas el offset puede resolver el estrechamiento con un área
+ * algo menor sin ser degenerado.
  */
 function isValidOffset(
   direction: OffsetDirection,
@@ -154,6 +158,7 @@ function isValidOffset(
   loops: readonly Polygon2D[],
 ): boolean {
   if (loops.length === 0) return false;
+  if (loops.some((loop) => hasSelfIntersection(loop))) return false;
   if (loops.length > 1 || direction !== "inset") return true;
   return Math.abs(signedArea(loops[0])) <= inputArea + 1e-6;
 }

@@ -101,23 +101,27 @@ describe("GenerateViableAssemblies", () => {
 
     const result = await useCase.execute([contour()], ProjectSettings.create());
 
-    expect(result.autoAdjusted).toBe(false);
     expect(result.settings.get("svgMaxDimension")).toBe(100);
     expect(gateway.calls).toEqual([{ requested: 100, effective: 100 }]);
   });
 
-  it("sube al siguiente tamaño candidato hasta lograr piezas cerradas", async () => {
-    const gateway = new ScriptedGateway((effective) => effective >= 125);
+  it("no cambia el tamaño si no es viable; propone el siguiente que cabe en la cama", async () => {
+    const gateway = new ScriptedGateway(() => false);
     const useCase = new GenerateViableAssemblies({ gateway });
 
-    const result = await useCase.execute([contour()], ProjectSettings.create());
+    await expect(useCase.execute([contour()], ProjectSettings.create())).rejects.toThrow(
+      /a 100 mm.*125 mm/s,
+    );
+    expect(gateway.calls).toEqual([{ requested: 100, effective: 100 }]);
+  });
 
-    expect(result.autoAdjusted).toBe(true);
-    expect(result.settings.get("svgMaxDimension")).toBe(125);
-    expect(gateway.calls).toEqual([
-      { requested: 100, effective: 100 },
-      { requested: 125, effective: 125 },
-    ]);
+  it("respeta el tamaño elegido y nunca salta a 400 mm por su cuenta", async () => {
+    const gateway = new ScriptedGateway(() => false);
+    const useCase = new GenerateViableAssemblies({ gateway });
+    const settings = ProjectSettings.create().set("svgMaxDimension", 245).set("camaImpresion", 255);
+
+    await expect(useCase.execute([contour()], settings)).rejects.toThrow(/250 mm/);
+    expect(gateway.calls).toEqual([{ requested: 245, effective: 245 }]);
   });
 
   it("encoge un SVG grande hasta el tamaño pedido", async () => {
@@ -126,7 +130,6 @@ describe("GenerateViableAssemblies", () => {
 
     const result = await useCase.execute([contour(200)], ProjectSettings.create());
 
-    expect(result.autoAdjusted).toBe(false);
     expect(result.settings.get("svgMaxDimension")).toBe(100);
     expect(gateway.calls).toEqual([{ requested: 100, effective: 100 }]);
   });
@@ -152,22 +155,20 @@ describe("GenerateViableAssemblies", () => {
     expect(gateway.calls).toHaveLength(0);
   });
 
-  it("reintenta con el siguiente tamaño si la generación falla por geometría", async () => {
+  it("convierte un fallo geométrico en un error accionable sin reintentar", async () => {
     let calls = 0;
     const gateway: IGeometryGateway = {
-      async generateAssemblies(contours) {
+      async generateAssemblies() {
         calls++;
-        if (calls === 1) throw new Error("El contorno colapsa con el offset aplicado");
-        return contours.map(() => assembly(true));
+        throw new Error("El contorno colapsa con el offset aplicado");
       },
     };
     const useCase = new GenerateViableAssemblies({ gateway });
 
-    const result = await useCase.execute([contour()], ProjectSettings.create());
-
-    expect(result.autoAdjusted).toBe(true);
-    expect(result.settings.get("svgMaxDimension")).toBe(125);
-    expect(calls).toBe(2);
+    await expect(useCase.execute([contour()], ProjectSettings.create())).rejects.toThrow(
+      /a 100 mm.*125 mm.*offset aplicado/s,
+    );
+    expect(calls).toBe(1);
   });
 
   it("no reintenta ante un error de validación de parámetros", async () => {
@@ -202,12 +203,13 @@ describe("GenerateViableAssemblies", () => {
     expect(calls).toBe(1);
   });
 
-  it("lanza un error claro si ningún tamaño consigue piezas cerradas", async () => {
+  it("lanza un error claro y acotado a la cama si no consigue piezas cerradas", async () => {
     const gateway = new ScriptedGateway(() => false);
     const useCase = new GenerateViableAssemblies({ gateway });
+    const settings = ProjectSettings.create().set("svgMaxDimension", 250).set("camaImpresion", 250);
 
-    await expect(useCase.execute([contour()], ProjectSettings.create())).rejects.toThrow(
-      /No se pudo generar un letrero viable/,
+    await expect(useCase.execute([contour(300)], settings)).rejects.toThrow(
+      /a 250 mm.*cama de 250 mm/s,
     );
   });
 
@@ -218,7 +220,6 @@ describe("GenerateViableAssemblies", () => {
     const result = await useCase.execute([], ProjectSettings.create());
 
     expect(result.assemblies).toEqual([]);
-    expect(result.autoAdjusted).toBe(false);
     expect(gateway.calls).toHaveLength(0);
   });
 

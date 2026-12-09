@@ -56,12 +56,22 @@ describe("nextViableSvgSize", () => {
     expect(nextViableSvgSize(125)).toBe(150);
     expect(nextViableSvgSize(150)).toBe(200);
     expect(nextViableSvgSize(200)).toBe(250);
+    expect(nextViableSvgSize(250)).toBe(255);
     expect(nextViableSvgSize(300)).toBe(400);
   });
 
   it("redondea hacia el siguiente candidato desde un valor intermedio", () => {
     expect(nextViableSvgSize(110)).toBe(125);
     expect(nextViableSvgSize(149)).toBe(150);
+    expect(nextViableSvgSize(245)).toBe(250);
+  });
+
+  it("respeta el límite de la cama y nunca propone 400 desde 245/250", () => {
+    expect(nextViableSvgSize(245, 255)).toBe(250);
+    expect(nextViableSvgSize(250, 255)).toBe(255);
+    expect(nextViableSvgSize(250, 250)).toBeNull();
+    expect(nextViableSvgSize(245, 250)).toBe(250);
+    expect(nextViableSvgSize(245, 255)).not.toBe(400);
   });
 
   it("devuelve null al alcanzar el máximo del parámetro", () => {

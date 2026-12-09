@@ -163,12 +163,14 @@ test.describe("LEDSign3D e2e", () => {
     }
   });
 
-  test("genera el difusor a dos colores de Grand Theft Auto a 255 mm", async ({ page }) => {
+  test("genera el difusor a dos colores de Grand Theft Auto a 245 mm sin cambiar el tamaño", async ({
+    page,
+  }) => {
     await page.goto("/");
 
     // Configurar antes de cargar evita una primera generación lenta con los
     // valores por defecto (el SVG natural mide 1175 mm).
-    await page.getByLabel("Tamaño máximo (valor)").fill("255");
+    await page.getByLabel("Tamaño máximo (valor)").fill("245");
     await page.getByLabel("SVG dibuja solo el borde").check();
 
     const svg = await readFile("src/test/svg/Grand_Theft_Auto.svg", "utf-8");
@@ -178,7 +180,9 @@ test.describe("LEDSign3D e2e", () => {
     await expect(ready(page)).toBeVisible({ timeout: 60_000 });
     await expect(error(page)).toHaveCount(0);
 
-    await expect(page.locator(".svg-size-info")).toContainText("255 mm");
+    // Regresión: el tamaño elegido (245) no debe saltar a 250 ni a 400.
+    await expect(page.getByLabel("Tamaño máximo (valor)")).toHaveValue("245");
+    await expect(page.locator(".svg-size-info")).toContainText("245 mm");
     await expect(page.locator(".svg-size-info")).not.toContainText("No cabe");
     await expect(page.getByText(/Cambio de filamento a 2\.00 mm/)).toBeVisible();
 
