@@ -22,11 +22,10 @@ export interface ScaledContours {
 
 /**
  * Calcula el factor de escala para que la dimensión más larga del bounding box
- * de TODOS los contornos sea como mínimo `svgMaxDimension`.
+ * de TODOS los contornos sea `svgMaxDimension`.
  *
- * Regla: nunca se encoge el original. Si el SVG ya supera `svgMaxDimension`,
- * se mantiene su tamaño (escala 1). Si es menor, se escala para alcanzarlo
- * (mínimo viable para impresión, plan v0.1).
+ * El tamaño configurado es el objetivo: puede encoger o agrandar el SVG. El
+ * pipeline de viabilidad puede subirlo después si las piezas no son cerradas.
  */
 export function computeSvgScale(
   contours: readonly Contour[],
@@ -47,7 +46,7 @@ export function computeSvgScale(
   const originalWidth = maxX > minX ? maxX - minX : 0;
   const originalHeight = maxY > minY ? maxY - minY : 0;
   const originalMax = Math.max(originalWidth, originalHeight, 1e-9);
-  const target = Math.max(svgMaxDimension, originalMax);
+  const target = Math.max(svgMaxDimension, 1e-9);
   const scale = target / originalMax;
 
   // Sin contornos (o sin extensión), no hay nada que escalar.
@@ -86,6 +85,10 @@ function scaleContour(contour: Contour, scale: number): Contour {
     ...contour,
     outer: scalePolygon(contour.outer, scale),
     holes: contour.holes.map((hole) => scalePolygon(hole, scale)),
+    islands: contour.islands?.map((island) => ({
+      outer: scalePolygon(island.outer, scale),
+      holes: island.holes.map((hole) => scalePolygon(hole, scale)),
+    })),
     boundingBox: {
       minX: contour.boundingBox.minX * scale,
       minY: contour.boundingBox.minY * scale,

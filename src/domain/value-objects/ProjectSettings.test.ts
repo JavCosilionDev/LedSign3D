@@ -9,12 +9,15 @@ import {
 import { ValidationError } from "./ValidationError";
 
 describe("ProjectSettings", () => {
-  it("expone los 13 parámetros del plan v0.1 + Configurar SVG con sus valores por defecto", () => {
-    expect(PARAM_DEFINITIONS).toHaveLength(13);
+  it("expone todos los parámetros editables con sus valores por defecto", () => {
+    expect(PARAM_DEFINITIONS).toHaveLength(16);
     expect(DEFAULT_PROJECT_SETTINGS).toEqual({
       svgMaxDimension: 100,
+      camaImpresion: 255,
       espesorPanelDifusor: 3,
       toleranciaPanelDifusor: 0.2,
+      svgSoloBorde: 0,
+      alturaBordeDifusor: 1,
       espesorParedTapa: 1.5,
       alturaParedTapa: 40,
       profundidadLabioTapa: 4,
@@ -40,6 +43,19 @@ describe("ProjectSettings", () => {
     expect(clampParamValue("svgMaxDimension", 10)).toBe(100);
     expect(clampParamValue("svgMaxDimension", 5000)).toBe(1000);
     expect(ProjectSettings.create().get("svgMaxDimension")).toBe(100);
+  });
+
+  it("el borde del difusor se controla con un toggle y una altura en pasos de 0,2 mm", () => {
+    const toggle = PARAM_DEFINITIONS.find((d) => d.id === "svgSoloBorde");
+    expect(toggle?.kind).toBe("toggle");
+    expect(toggle?.min).toBe(0);
+    expect(toggle?.max).toBe(1);
+
+    const height = PARAM_DEFINITIONS.find((d) => d.id === "alturaBordeDifusor");
+    expect(height?.step).toBe(0.2);
+    expect(height?.defaultValue).toBe(1);
+
+    expect(clampParamValue("camaImpresion", 300)).toBe(300);
   });
 
   it("cada definición tiene rango válido (min <= default <= max)", () => {

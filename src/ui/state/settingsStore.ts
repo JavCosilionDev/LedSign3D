@@ -7,7 +7,7 @@ import {
 } from "../../domain/value-objects/ProjectSettings";
 
 interface SettingsState {
-  /** Configuración actual del modelo (los 12 parámetros editables). */
+  /** Configuración actual del modelo (parámetros editables). */
   settings: ProjectSettings;
   /** Actualiza un parámetro, acotando al rango válido de su definición. */
   setParam: (id: ParamId, value: number) => void;

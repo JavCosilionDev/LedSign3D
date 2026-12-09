@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import type { Mesh3D } from "../ports/IGeometryEngine";
 import type { Assembly } from "../entities/Assembly";
+import type { Contour } from "../entities/Contour";
 import type { PartType } from "../entities/Part";
-import { areAssembliesViable, nextViableSvgSize } from "./SvgViability";
+import { areAssembliesViable, filterPrintableContours, nextViableSvgSize } from "./SvgViability";
 
 function tetrahedron(): Mesh3D {
   return {
@@ -66,5 +67,46 @@ describe("nextViableSvgSize", () => {
   it("devuelve null al alcanzar el máximo del parámetro", () => {
     expect(nextViableSvgSize(1000)).toBeNull();
     expect(nextViableSvgSize(1200)).toBeNull();
+  });
+});
+
+function box(id: string, width: number, height: number): Contour {
+  return {
+    id,
+    name: id,
+    outer: {
+      isClosed: true,
+      points: [
+        { x: 0, y: 0 },
+        { x: width, y: 0 },
+        { x: width, y: height },
+        { x: 0, y: height },
+      ],
+    },
+    holes: [],
+    boundingBox: { minX: 0, minY: 0, maxX: width, maxY: height },
+  };
+}
+
+describe("filterPrintableContours", () => {
+  it("descarta un sliver más estrecho que el doble del inset del panel", () => {
+    const result = filterPrintableContours([box("sliver", 0.6, 5.6)], 1.5);
+    expect(result.contours).toEqual([]);
+    expect(result.dropped).toBe(1);
+  });
+
+  it("conserva las formas que dejan cuerpo de panel", () => {
+    const result = filterPrintableContours([box("bar", 4, 30)], 1.5);
+    expect(result.contours).toHaveLength(1);
+    expect(result.dropped).toBe(0);
+  });
+
+  it("cuenta solo las formas descartadas", () => {
+    const result = filterPrintableContours(
+      [box("main", 100, 100), box("sliver", 0.6, 5.6), box("bar", 4, 30)],
+      1.5,
+    );
+    expect(result.contours.map((c) => c.id)).toEqual(["main", "bar"]);
+    expect(result.dropped).toBe(1);
   });
 });

@@ -6,6 +6,7 @@ import type { Contour } from "../../domain/entities/Contour";
 import type { Mesh3D } from "../../domain/ports/IGeometryEngine";
 import type { PartType } from "../../domain/entities/Part";
 import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
+import { ValidationError } from "../../domain/value-objects/ValidationError";
 
 function tetrahedron(): Mesh3D {
   return {
@@ -49,6 +50,24 @@ function contour(size = 10): Contour {
     },
     holes: [],
     boundingBox: { minX: 0, minY: 0, maxX: size, maxY: size },
+  };
+}
+
+function tinyContour(): Contour {
+  return {
+    id: "tiny",
+    name: "tiny",
+    outer: {
+      isClosed: true,
+      points: [
+        { x: 0, y: 0 },
+        { x: 0.6, y: 0 },
+        { x: 0.6, y: 1000 },
+        { x: 0, y: 1000 },
+      ],
+    },
+    holes: [],
+    boundingBox: { minX: 0, minY: 0, maxX: 0.6, maxY: 1000 },
   };
 }
 
@@ -101,19 +120,70 @@ describe("GenerateViableAssemblies", () => {
     ]);
   });
 
-  it("no repite generaciones cuando el SVG ya supera el tamaño pedido", async () => {
-    const gateway = new ScriptedGateway((effective) => effective >= 250);
+  it("encoge un SVG grande hasta el tamaño pedido", async () => {
+    const gateway = new ScriptedGateway(() => true);
     const useCase = new GenerateViableAssemblies({ gateway });
 
     const result = await useCase.execute([contour(200)], ProjectSettings.create());
 
+    expect(result.autoAdjusted).toBe(false);
+    expect(result.settings.get("svgMaxDimension")).toBe(100);
+    expect(gateway.calls).toEqual([{ requested: 100, effective: 100 }]);
+  });
+
+  it("descarta las formas demasiado estrechas y las cuenta", async () => {
+    const gateway = new ScriptedGateway(() => true);
+    const useCase = new GenerateViableAssemblies({ gateway });
+
+    const result = await useCase.execute([contour(100), tinyContour()], ProjectSettings.create());
+
+    expect(result.skippedContours).toBe(1);
+    expect(gateway.calls).toEqual([{ requested: 100, effective: 100 }]);
+    expect(result.assemblies).toHaveLength(1);
+  });
+
+  it("lanza un error claro si todas las formas son demasiado estrechas", async () => {
+    const gateway = new ScriptedGateway(() => true);
+    const useCase = new GenerateViableAssemblies({ gateway });
+
+    await expect(useCase.execute([tinyContour()], ProjectSettings.create())).rejects.toThrow(
+      /demasiado estrechas/,
+    );
+    expect(gateway.calls).toHaveLength(0);
+  });
+
+  it("reintenta con el siguiente tamaño si la generación falla por geometría", async () => {
+    let calls = 0;
+    const gateway: IGeometryGateway = {
+      async generateAssemblies(contours) {
+        calls++;
+        if (calls === 1) throw new Error("El contorno colapsa con el offset aplicado");
+        return contours.map(() => assembly(true));
+      },
+    };
+    const useCase = new GenerateViableAssemblies({ gateway });
+
+    const result = await useCase.execute([contour()], ProjectSettings.create());
+
     expect(result.autoAdjusted).toBe(true);
-    expect(result.settings.get("svgMaxDimension")).toBe(250);
-    // 100..200 producen la misma geometría (200 mm); se salta directo a 250.
-    expect(gateway.calls).toEqual([
-      { requested: 100, effective: 200 },
-      { requested: 250, effective: 250 },
-    ]);
+    expect(result.settings.get("svgMaxDimension")).toBe(125);
+    expect(calls).toBe(2);
+  });
+
+  it("no reintenta ante un error de validación de parámetros", async () => {
+    let calls = 0;
+    const gateway: IGeometryGateway = {
+      async generateAssemblies() {
+        calls++;
+        throw new ValidationError("La altura del borde no es válida");
+      },
+    };
+    const useCase = new GenerateViableAssemblies({ gateway });
+
+    await expect(useCase.execute([contour()], ProjectSettings.create())).rejects.toThrow(
+      /altura del borde/i,
+    );
+    expect(calls).toBe(1);
   });
 
   it("no reintenta si el gateway no devuelve ensamblajes", async () => {

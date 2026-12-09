@@ -69,6 +69,12 @@ export interface PanelFit {
   readonly panelInset: number;
   /** Borde de apoyo que queda bajo el panel. */
   readonly supportLedge: number;
+  /** Modo "el SVG dibuja solo el borde": los huecos se rellenan. */
+  readonly outlineMode: boolean;
+  /** Altura del borde elevado sobre el cuerpo del difusor (0 = sin borde). */
+  readonly borderHeight: number;
+  /** Altura local a la que se cambia de filamento (borde hacia arriba). */
+  readonly colorChangeZ: number;
 }
 
 export interface FitZ {
@@ -96,6 +102,10 @@ export interface AssemblyFit {
 const MIN_RIM_WIDTH = 0.2;
 const MAX_RIM_WIDTH = 1;
 const MIN_SUPPORT_LEDGE = 0.2;
+/** Altura de capa recomendada para el cambio de filamento del difusor. */
+export const DIFFUSER_LAYER_HEIGHT_MM = 0.2;
+/** Espesor mínimo imprimible del cuerpo del difusor bajo el borde. */
+const MIN_DIFFUSER_BODY = 0.4;
 
 /**
  * Calcula el modelo de encaje a partir de los parámetros editables.
@@ -117,6 +127,9 @@ export function computeAssemblyFit(settings: ProjectSettings): AssemblyFit {
   const panelThickness = settings.get("espesorPanelDifusor");
   const panelClearance = settings.get("toleranciaPanelDifusor");
   const clearance = settings.get("holgura");
+  const outlineMode = settings.get("svgSoloBorde") === 1;
+  const borderHeight = outlineMode ? settings.get("alturaBordeDifusor") : 0;
+  const colorChangeZ = panelThickness - borderHeight;
 
   const tightThickness = Math.max(wallThickness, lipThickness);
   const relief = tightThickness - wallThickness;
@@ -220,6 +233,30 @@ export function computeAssemblyFit(settings: ProjectSettings): AssemblyFit {
     );
   }
 
+  if (borderHeight > 0) {
+    if (borderHeight >= panelThickness) {
+      error(
+        "panel-border-too-tall",
+        `La altura del borde del difusor (${borderHeight} mm) debe ser menor que el ` +
+          `espesor del panel (${panelThickness} mm).`,
+      );
+    } else if (colorChangeZ < MIN_DIFFUSER_BODY) {
+      warn(
+        "panel-border-leaves-thin-body",
+        `El cuerpo del difusor bajo el borde queda en ${colorChangeZ.toFixed(2)} mm; ` +
+          `puede ser demasiado fino para imprimir. Reduce la altura del borde.`,
+      );
+    }
+    if (!isOnLayerGrid(colorChangeZ, DIFFUSER_LAYER_HEIGHT_MM)) {
+      warn(
+        "panel-border-not-on-layer",
+        `El cambio de filamento cae a ${colorChangeZ.toFixed(2)} mm, que no coincide ` +
+          `con capas de ${DIFFUSER_LAYER_HEIGHT_MM} mm. Ajusta el espesor del panel o ` +
+          `la altura del borde para que el cambio quede limpio.`,
+      );
+    }
+  }
+
   if (clearance <= 0) {
     warn("clearance-zero", "La holgura es 0; el encaje puede interferir.");
   }
@@ -253,6 +290,9 @@ export function computeAssemblyFit(settings: ProjectSettings): AssemblyFit {
       pocketInset,
       panelInset,
       supportLedge,
+      outlineMode,
+      borderHeight,
+      colorChangeZ,
     },
     z: {
       baseFloorTop,
@@ -272,4 +312,10 @@ export function computeAssemblyFit(settings: ProjectSettings): AssemblyFit {
   };
 
   return fit;
+}
+
+/** ¿El valor cae en la rejilla de capas (con tolerancia numérica)? */
+function isOnLayerGrid(value: number, layerHeight: number): boolean {
+  const layers = value / layerHeight;
+  return Math.abs(layers - Math.round(layers)) < 1e-6;
 }

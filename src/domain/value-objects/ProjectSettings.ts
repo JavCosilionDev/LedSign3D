@@ -16,12 +16,13 @@ export const PARAM_GROUPS: readonly ParamGroup[] = [
   {
     id: "svg",
     label: "Configurar SVG",
-    description: "Ajusta el tamaño del letrero resultante a partir del SVG importado.",
+    description:
+      "Ajusta el tamaño del letrero resultante y comprueba que cabe en la cama de impresión.",
   },
   {
     id: "panelDifusor",
     label: "Panel difusor",
-    description: "Define el espesor y el ajuste del panel difusor.",
+    description: "Define el espesor, el ajuste y el borde elevado del panel difusor.",
   },
   {
     id: "tapa",
@@ -54,6 +55,13 @@ export interface ParamDefinition {
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  /**
+   * Control de la UI. Los parámetros "toggle" son booleanos codificados como
+   * 0/1 para conservar el modelo numérico de la configuración.
+   */
+  readonly kind?: "number" | "toggle";
+  /** Texto de ayuda que se muestra bajo el control. */
+  readonly hint?: string;
 }
 
 export const PARAM_DEFINITIONS = [
@@ -66,6 +74,17 @@ export const PARAM_DEFINITIONS = [
     min: 100,
     max: 1000,
     step: 5,
+  },
+  {
+    id: "camaImpresion",
+    label: "Cama de impresión",
+    group: "svg",
+    unit: "mm",
+    defaultValue: 255,
+    min: 100,
+    max: 1000,
+    step: 5,
+    hint: "Avisa si el letrero resultante no cabe en la cama.",
   },
   {
     id: "espesorPanelDifusor",
@@ -86,6 +105,29 @@ export const PARAM_DEFINITIONS = [
     min: 0,
     max: 2,
     step: 0.05,
+  },
+  {
+    id: "svgSoloBorde",
+    label: "SVG dibuja solo el borde",
+    group: "panelDifusor",
+    unit: "",
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    step: 1,
+    kind: "toggle",
+    hint: "Actívalo si el SVG es un contorno: los huecos interiores se rellenan con el difusor y el relleno del SVG se eleva como borde.",
+  },
+  {
+    id: "alturaBordeDifusor",
+    label: "Altura del borde elevado",
+    group: "panelDifusor",
+    unit: "mm",
+    defaultValue: 1,
+    min: 0.2,
+    max: 3,
+    step: 0.2,
+    hint: "El borde queda al ras de la tapa y el interior baja esta altura. Usa múltiplos de 0,2 mm.",
   },
   {
     id: "espesorParedTapa",
@@ -219,7 +261,7 @@ export function settingsValuesEqual(a: ProjectSettingsValues, b: ProjectSettings
  * Value object inmutable con los parámetros del modelo. Garantiza los
  * invariantes de dominio: valores numéricos dentro de [min, max].
  *
- * Los 12 parámetros son EDITABLES por el usuario; estos son los valores por
+ * Los parámetros son EDITABLES por el usuario; estos son los valores por
  * defecto con los que arranca la app.
  */
 export class ProjectSettings {

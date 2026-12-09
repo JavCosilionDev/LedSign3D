@@ -60,6 +60,7 @@ export function useModelPipeline(gateway: IGeometryGateway): void {
         const current = useSettingsStore.getState().settings;
         if (!settingsValuesEqual(current.toJSON(), config.toJSON())) return;
         setAssemblies(result.assemblies, result.settings.toJSON());
+        useProjectStore.getState().setSkippedContours(result.skippedContours);
         const effectiveSize = result.settings.get("svgMaxDimension");
         if (effectiveSize !== config.get("svgMaxDimension")) {
           useSettingsStore.getState().setParam("svgMaxDimension", effectiveSize);

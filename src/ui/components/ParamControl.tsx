@@ -19,6 +19,23 @@ export function ParamControl({ id, value, onChange }: ParamControlProps) {
     if (!Number.isNaN(parsed)) onChange(parsed);
   };
 
+  if (def.kind === "toggle") {
+    return (
+      <div className="param param-toggle">
+        <label className="param-toggle-label">
+          <input
+            type="checkbox"
+            checked={value === 1}
+            onChange={(e) => onChange(e.target.checked ? 1 : 0)}
+            aria-label={def.label}
+          />
+          <span>{def.label}</span>
+        </label>
+        {def.hint && <p className="param-hint">{def.hint}</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="param">
       <div className="param-header">
@@ -54,6 +71,7 @@ export function ParamControl({ id, value, onChange }: ParamControlProps) {
         <span>{def.min}</span>
         <span>{def.max}</span>
       </div>
+      {def.hint && <p className="param-hint">{def.hint}</p>}
     </div>
   );
 }

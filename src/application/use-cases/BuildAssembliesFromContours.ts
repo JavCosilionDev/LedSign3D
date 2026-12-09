@@ -23,11 +23,19 @@ export class BuildAssembliesFromContours {
 
   async execute(contours: readonly Contour[], settings: ProjectSettings): Promise<Assembly[]> {
     const assemblies: Assembly[] = [];
+    const outlineMode = settings.get("svgSoloBorde") === 1;
     for (const contour of contours) {
       const assembly = { contourId: contour.id } as Assembly;
       const mutable = assembly as { base?: Part; tapa?: Part; panelDifusor?: Part };
+      // En el modo de contorno, los huecos del SVG son la cara del difusor, no
+      // agujeros físicos: la base y la tapa usan la silueta rellena. El panel
+      // conserva los huecos y las islas para elevar el borde.
+      const structuralContour = outlineMode
+        ? { ...contour, holes: [] as const, islands: [] as const }
+        : contour;
       for (const type of PART_TYPES) {
-        const mesh = await this.deps.builder.buildPart(contour, type, settings);
+        const source = type === "panel-difusor" ? contour : structuralContour;
+        const mesh = await this.deps.builder.buildPart(source, type, settings);
         const bounds = meshBounds(mesh);
         const part: Part = {
           type,

@@ -89,6 +89,7 @@ function resetStores(): void {
     geometrySettings: null,
     error: null,
     slowGeneration: false,
+    skippedContours: 0,
   });
   useSettingsStore.setState({ settings: useSettingsStore.getState().settings.reset() });
 }

@@ -85,4 +85,50 @@ describe("computeAssemblyFit", () => {
     const fit = computeAssemblyFit(settings);
     expect(() => fit.assertValid()).toThrow(ValidationError);
   });
+
+  it("por defecto el difusor es plano y no calcula borde", () => {
+    const fit = computeAssemblyFit(ProjectSettings.create());
+    expect(fit.panel.outlineMode).toBe(false);
+    expect(fit.panel.borderHeight).toBe(0);
+    expect(fit.panel.colorChangeZ).toBeCloseTo(fit.panel.thickness, 6);
+  });
+
+  it("en modo contorno calcula la altura del borde y el cambio de filamento", () => {
+    const settings = ProjectSettings.create()
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 1)
+      .set("espesorPanelDifusor", 3);
+    const fit = computeAssemblyFit(settings);
+    expect(fit.panel.outlineMode).toBe(true);
+    expect(fit.panel.borderHeight).toBe(1);
+    expect(fit.panel.colorChangeZ).toBeCloseTo(2, 6);
+    expect(fit.issues).toEqual([]);
+  });
+
+  it("reporta error si el borde es tan alto como el panel", () => {
+    const settings = ProjectSettings.create()
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 3)
+      .set("espesorPanelDifusor", 3);
+    const fit = computeAssemblyFit(settings);
+    expect(fit.issues.some((issue) => issue.code === "panel-border-too-tall")).toBe(true);
+  });
+
+  it("avisa si el cambio de filamento no cae en capas de 0,2 mm", () => {
+    const settings = ProjectSettings.create()
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 1)
+      .set("espesorPanelDifusor", 2.5);
+    const fit = computeAssemblyFit(settings);
+    expect(fit.issues.some((issue) => issue.code === "panel-border-not-on-layer")).toBe(true);
+  });
+
+  it("avisa si el cuerpo del difusor queda demasiado fino", () => {
+    const settings = ProjectSettings.create()
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 2.8)
+      .set("espesorPanelDifusor", 3);
+    const fit = computeAssemblyFit(settings);
+    expect(fit.issues.some((issue) => issue.code === "panel-border-leaves-thin-body")).toBe(true);
+  });
 });

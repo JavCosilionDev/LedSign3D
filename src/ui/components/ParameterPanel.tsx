@@ -1,8 +1,12 @@
 import { PARAM_GROUPS, PARAM_DEFINITIONS } from "../../domain/value-objects/ProjectSettings";
+import {
+  computeAssemblyFit,
+  DIFFUSER_LAYER_HEIGHT_MM,
+} from "../../domain/value-objects/AssemblyFit";
 import { useSettingsStore } from "../state/settingsStore";
 import { ParamControl } from "./ParamControl";
 
-/** Panel de parámetros: "Configurar modelo" con los 4 grupos y 12 parámetros.
+/** Panel de parámetros: "Configurar modelo" con los grupos y parámetros.
  *  El grupo "Configurar SVG" se renderiza en SvgSettingsPanel. */
 const MODEL_GROUPS = PARAM_GROUPS.filter((g) => g.id !== "svg");
 
@@ -10,6 +14,7 @@ export function ParameterPanel() {
   const settings = useSettingsStore((s) => s.settings);
   const setParam = useSettingsStore((s) => s.setParam);
   const reset = useSettingsStore((s) => s.reset);
+  const fit = computeAssemblyFit(settings);
 
   return (
     <section className="sidebar-section">
@@ -28,6 +33,13 @@ export function ParameterPanel() {
                 onChange={(value) => setParam(def.id, value)}
               />
             ))}
+            {group.id === "panelDifusor" && fit.panel.borderHeight > 0 && (
+              <p className="group-hint">
+                Cambio de filamento a {fit.panel.colorChangeZ.toFixed(2)} mm (
+                {Math.round(fit.panel.borderHeight / DIFFUSER_LAYER_HEIGHT_MM)} capas de{" "}
+                {DIFFUSER_LAYER_HEIGHT_MM} mm).
+              </p>
+            )}
           </div>
         );
       })}

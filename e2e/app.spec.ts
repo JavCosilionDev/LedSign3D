@@ -142,9 +142,18 @@ test.describe("LEDSign3D e2e", () => {
       .filter((name) => !zip.files[name].dir)
       .sort();
 
-    expect(files).toEqual(["base/forma-1.stl", "panel-difusor/forma-1.stl", "tapa/forma-1.stl"]);
+    expect(files).toEqual([
+      "LEEME.txt",
+      "base/forma-1.stl",
+      "panel-difusor/forma-1.stl",
+      "tapa/forma-1.stl",
+    ]);
 
-    for (const name of files) {
+    const readme = await zip.file("LEEME.txt")!.async("text");
+    expect(readme).toContain("LEDSign3D");
+    expect(readme).toContain("El panel difusor es de un solo color.");
+
+    for (const name of files.filter((file) => file.endsWith(".stl"))) {
       const data = await zip.files[name].async("nodebuffer");
       // STL binario: cabecera de 80 bytes + uint32 de triángulos + 50 bytes/tri.
       expect(data.length).toBeGreaterThan(84);
@@ -152,6 +161,37 @@ test.describe("LEDSign3D e2e", () => {
       expect(triangles).toBeGreaterThan(0);
       expect(data.length).toBe(84 + triangles * 50);
     }
+  });
+
+  test("genera el difusor a dos colores de Grand Theft Auto a 255 mm", async ({ page }) => {
+    await page.goto("/");
+
+    // Configurar antes de cargar evita una primera generación lenta con los
+    // valores por defecto (el SVG natural mide 1175 mm).
+    await page.getByLabel("Tamaño máximo (valor)").fill("255");
+    await page.getByLabel("SVG dibuja solo el borde").check();
+
+    const svg = await readFile("src/test/svg/Grand_Theft_Auto.svg", "utf-8");
+    await loadSvg(page, "Grand_Theft_Auto.svg", svg);
+
+    await expect(page.locator(".status-badge")).toContainText("Generando", { timeout: 5_000 });
+    await expect(ready(page)).toBeVisible({ timeout: 60_000 });
+    await expect(error(page)).toHaveCount(0);
+
+    await expect(page.locator(".svg-size-info")).toContainText("255 mm");
+    await expect(page.locator(".svg-size-info")).not.toContainText("No cabe");
+    await expect(page.getByText(/Cambio de filamento a 2\.00 mm/)).toBeVisible();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /exportar zip/i }).click(),
+    ]);
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    const zip = await JSZip.loadAsync(await readFile(path!));
+    const readme = await zip.file("LEEME.txt")!.async("text");
+    expect(readme).toContain("DIFUSOR A DOS COLORES (SIN AMS)");
+    expect(readme).toContain("2.00 mm");
   });
 
   test("sostiene regeneraciones repetidas sin errores", async ({ page }) => {

@@ -6,6 +6,7 @@ import { JsZipZipExporter } from "../../infrastructure/exporters/JsZipZipExporte
 import type { Assembly } from "../../domain/entities/Assembly";
 import type { Contour } from "../../domain/entities/Contour";
 import type { Mesh3D } from "../../domain/ports/IGeometryEngine";
+import { ProjectSettings } from "../../domain/value-objects/ProjectSettings";
 
 /** Tetraedro cerrado y válido para exportar. */
 function mesh(): Mesh3D {
@@ -67,6 +68,23 @@ describe("ExportStlZip", () => {
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const text = await zip.file("tapa/forma-1.stl")!.async("text");
     expect(text).toContain("solid forma-1_tapa");
+  });
+
+  it("incluye LEEME.txt con la altura de cambio de filamento del borde", async () => {
+    const settings = ProjectSettings.create()
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 1)
+      .set("espesorPanelDifusor", 3)
+      .toJSON();
+
+    const blob = await exporter.execute(contours, assemblies, { settings });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const readme = await zip.file("LEEME.txt")!.async("text");
+
+    expect(readme).toContain("DIFUSOR A DOS COLORES (SIN AMS)");
+    expect(readme).toContain("Cambia al filamento del borde");
+    expect(readme).toContain("2.00 mm");
+    expect(readme).toContain("5 capas de 0.2 mm");
   });
 
   it("lanza error si no hay piezas con malla", async () => {

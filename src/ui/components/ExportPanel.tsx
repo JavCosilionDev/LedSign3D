@@ -29,11 +29,14 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
   const canExport = status === "ready" && assemblies.length > 0 && geometryMatches && !exporting;
 
   const onExport = async () => {
-    if (!canExport) return;
+    if (!canExport || !geometrySettings) return;
     setExporting(true);
     setError(null);
     try {
-      const blob = await exporter.execute(contours, assemblies, { format });
+      const blob = await exporter.execute(contours, assemblies, {
+        format,
+        settings: geometrySettings,
+      });
       downloadBlob(blob, `${slugify(fileName ?? "ledsign3d")}.zip`);
     } catch (err) {
       setError(toErrorMessage(err));
@@ -69,7 +72,8 @@ export function ExportPanel({ exporter }: { exporter: Pick<ExportStlZip, "execut
         {exporting ? "Generando ZIP…" : "Exportar ZIP"}
       </button>
       <div className="export-hint">
-        Descarga un STL por pieza en las carpetas base/, tapa/ y panel-difusor/.
+        Descarga un STL por pieza en las carpetas base/, tapa/ y panel-difusor/, con un LEEME.txt de
+        instrucciones.
       </div>
       {!geometryMatches && assemblies.length > 0 && (
         <div className="export-hint">Esperando a que el modelo termine de actualizarse…</div>

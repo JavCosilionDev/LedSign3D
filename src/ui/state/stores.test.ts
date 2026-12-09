@@ -41,6 +41,7 @@ describe("useProjectStore", () => {
       geometrySettings: null,
       error: null,
       slowGeneration: false,
+      skippedContours: 0,
     });
   });
 
@@ -77,12 +78,25 @@ describe("useProjectStore", () => {
     expect(useProjectStore.getState().slowGeneration).toBe(false);
   });
 
+  it("setSkippedContours guarda las formas descartadas y se limpia al generar", () => {
+    useProjectStore.getState().setSkippedContours(2);
+    expect(useProjectStore.getState().skippedContours).toBe(2);
+
+    useProjectStore.getState().setStatus("generating");
+    expect(useProjectStore.getState().skippedContours).toBe(0);
+
+    useProjectStore.getState().setSkippedContours(1);
+    useProjectStore.getState().setSvgSource("<svg/>", "b.svg");
+    expect(useProjectStore.getState().skippedContours).toBe(0);
+  });
+
   it("clear reinicia todo el estado", () => {
     useProjectStore.getState().setSvgSource("<svg/>", "a.svg");
     useProjectStore
       .getState()
       .setAssemblies([{ contourId: "c0" }], ProjectSettings.create().toJSON());
     useProjectStore.getState().setSlowGeneration(true);
+    useProjectStore.getState().setSkippedContours(3);
     useProjectStore.getState().clear();
     const s = useProjectStore.getState();
     expect(s.status).toBe("empty");
@@ -90,5 +104,6 @@ describe("useProjectStore", () => {
     expect(s.assemblies).toHaveLength(0);
     expect(s.geometrySettings).toBeNull();
     expect(s.slowGeneration).toBe(false);
+    expect(s.skippedContours).toBe(0);
   });
 });

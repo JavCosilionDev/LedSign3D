@@ -22,12 +22,15 @@ interface ProjectState {
   error: string | null;
   /** `true` mientras una generación tarda más de lo habitual. */
   slowGeneration: boolean;
+  /** Contornos descartados por ser demasiado estrechos para el panel. */
+  skippedContours: number;
 
   setSvgSource: (svg: string, fileName: string) => void;
   setStatus: (status: ProjectStatus, error?: string) => void;
   setContours: (contours: Contour[]) => void;
   setAssemblies: (assemblies: Assembly[], settings: ProjectSettingsValues) => void;
   setSlowGeneration: (value: boolean) => void;
+  setSkippedContours: (value: number) => void;
   clear: () => void;
 }
 
@@ -40,6 +43,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
   geometrySettings: null,
   error: null,
   slowGeneration: false,
+  skippedContours: 0,
 
   setSvgSource: (svgSource, fileName) =>
     set({
@@ -51,9 +55,16 @@ export const useProjectStore = create<ProjectState>((set) => ({
       geometrySettings: null,
       error: null,
       slowGeneration: false,
+      skippedContours: 0,
     }),
 
-  setStatus: (status, error) => set({ status, error: error ?? null, slowGeneration: false }),
+  setStatus: (status, error) =>
+    set({
+      status,
+      error: error ?? null,
+      slowGeneration: false,
+      skippedContours: 0,
+    }),
 
   setContours: (contours) =>
     set((state) => ({
@@ -76,6 +87,8 @@ export const useProjectStore = create<ProjectState>((set) => ({
 
   setSlowGeneration: (slowGeneration) => set({ slowGeneration }),
 
+  setSkippedContours: (skippedContours) => set({ skippedContours }),
+
   clear: () =>
     set({
       status: "empty",
@@ -86,5 +99,6 @@ export const useProjectStore = create<ProjectState>((set) => ({
       geometrySettings: null,
       error: null,
       slowGeneration: false,
+      skippedContours: 0,
     }),
 }));

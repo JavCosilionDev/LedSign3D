@@ -29,6 +29,18 @@ function circleContour(r: number, holeR?: number): Contour {
   };
 }
 
+function square(x0: number, y0: number, x1: number, y1: number): Polygon2D {
+  return {
+    isClosed: true,
+    points: [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ],
+  };
+}
+
 describe("partBuilders", () => {
   const offset = new CavalierContoursOffsetService();
   const engine = new ManifoldEngine();
@@ -139,5 +151,43 @@ describe("partBuilders", () => {
       const part = await builders[type].build(contour, settings);
       expect(isWatertight(part), type).toBe(true);
     }
+  });
+
+  it("panel en modo contorno: rellena el hueco y rebaja el interior", async () => {
+    const outline = settings.set("svgSoloBorde", 1).set("alturaBordeDifusor", 1);
+    const fit = computeAssemblyFit(outline);
+    const panel = await builders["panel-difusor"].build(contour, outline);
+
+    const footprintArea = Math.PI * (40 - fit.panel.panelInset) ** 2;
+    const holeArea = Math.PI * 15 ** 2;
+    const expected = footprintArea * fit.panel.thickness - holeArea * fit.panel.borderHeight;
+
+    expect(isWatertight(panel)).toBe(true);
+    expect(meshBounds(panel).height).toBeCloseTo(fit.panel.thickness, 3);
+    expect(Math.abs(panel.volume - expected) / expected).toBeLessThan(0.01);
+  });
+
+  it("panel en modo contorno: conserva las islas interiores elevadas", async () => {
+    const outline = settings.set("svgSoloBorde", 1).set("alturaBordeDifusor", 1);
+    const fit = computeAssemblyFit(outline);
+    const squareContour: Contour = {
+      id: "c2",
+      name: "forma-2",
+      outer: square(0, 0, 100, 100),
+      holes: [square(30, 30, 70, 70)],
+      islands: [{ outer: square(45, 45, 55, 55), holes: [] }],
+      boundingBox: { minX: 0, minY: 0, maxX: 100, maxY: 100 },
+    };
+
+    const panel = await builders["panel-difusor"].build(squareContour, outline);
+    const side = 100 - 2 * fit.panel.panelInset;
+    const footprintArea = side * side;
+    const cutterArea = 40 * 40 - 10 * 10;
+    const expected = footprintArea * fit.panel.thickness - cutterArea * fit.panel.borderHeight;
+
+    expect(isWatertight(panel)).toBe(true);
+    expect(meshBounds(panel).height).toBeCloseTo(fit.panel.thickness, 3);
+    expect(panel.volume).toBeGreaterThan(0);
+    expect(Math.abs(panel.volume - expected) / expected).toBeLessThan(0.01);
   });
 });

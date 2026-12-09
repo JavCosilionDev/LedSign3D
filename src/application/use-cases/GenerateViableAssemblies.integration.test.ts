@@ -74,4 +74,18 @@ describe("GenerateViableAssemblies con SVG de figuras solapadas", () => {
     expect(result.settings.get("svgMaxDimension")).toBe(400);
     expectWatertight(result.assemblies);
   }, 90_000);
+
+  it("Grand_Theft_Auto.svg en modo contorno a 255 mm genera piezas cerradas", async () => {
+    const settings = ProjectSettings.create()
+      .set("svgMaxDimension", 255)
+      .set("svgSoloBorde", 1)
+      .set("alturaBordeDifusor", 1);
+
+    const result = await useCase.execute(contoursOf("Grand_Theft_Auto.svg"), settings);
+
+    // El SVG trae un sliver de 0,6 mm que no debe tumbar la generación.
+    expect(result.skippedContours).toBe(1);
+    expect(result.settings.get("svgMaxDimension")).toBeLessThanOrEqual(255);
+    expectWatertight(result.assemblies);
+  }, 180_000);
 });

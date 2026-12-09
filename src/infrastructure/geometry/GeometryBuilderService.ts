@@ -79,6 +79,12 @@ function hashContour(contour: Contour): string {
   mixLoop(contour.outer);
   mix(contour.holes.length);
   for (const hole of contour.holes) mixLoop(hole);
+  mix(contour.islands?.length ?? 0);
+  for (const island of contour.islands ?? []) {
+    mixLoop(island.outer);
+    mix(island.holes.length);
+    for (const hole of island.holes) mixLoop(hole);
+  }
 
   return (hash >>> 0).toString(16);
 }
